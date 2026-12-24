@@ -1,0 +1,932 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#355070">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Life OS">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Life OS — Goals, Pages &amp; Spending</title>
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" href="./icons/icon-192.png">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<style>
+  :root{
+    --ink:#2b3a42; --muted:#7a8a84; --cream:#fbf6e9; --paper:#fffdf5; --line:#e4dcc3;
+    --navy:#355070; --forest:#3f6b5c; --moss:#84a98c; --sage:#cad2c5; --rust:#c8693a; --sun:#f2c46d;
+    --sky1:#7fb8d8; --sky2:#eaf4d8; --nav-h:68px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html{background:var(--cream);overscroll-behavior-y:contain}
+  body{
+    margin:0;font-family:"Zen Maru Gothic","Trebuchet MS",system-ui,-apple-system,sans-serif;
+    color:var(--ink);background:var(--cream);min-height:100vh;
+    padding-bottom:calc(var(--nav-h) + 22px + env(safe-area-inset-bottom));
+    overscroll-behavior-y:contain;
+  }
+  h1,h2,h3{font-family:Georgia,"Times New Roman",serif;margin:0}
+
+  /* ---------- splash ---------- */
+  #splash{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    background:linear-gradient(#5f9cc4,#bfe0ea 55%,#eaf4d8);color:#fff;text-align:center;cursor:pointer;transition:opacity .5s,visibility .5s}
+  #splash.gone{opacity:0;visibility:hidden;pointer-events:none}
+  #splash h1{font-size:2.1rem;margin:10px 0 4px;text-shadow:0 2px 0 rgba(53,80,112,.35)}
+  #splash p{margin:0;opacity:.95;animation:pulse 1.6s infinite}
+  #splash svg.hills{position:absolute;bottom:0;left:0;width:100%;height:34%}
+  @keyframes pulse{50%{opacity:.35}}
+
+  /* ---------- sticky top bar ---------- */
+  .topbar{
+    position:sticky;top:0;z-index:20;background:rgba(251,246,233,.94);backdrop-filter:blur(10px);
+    border-bottom:2px solid var(--line);padding:calc(10px + env(safe-area-inset-top)) 14px 10px;
+    display:flex;align-items:center;justify-content:space-between;gap:10px;
+  }
+  .topbar h1{font-size:1.2rem;display:flex;align-items:center;gap:8px}
+  .topbar-actions{display:flex;align-items:center;gap:8px}
+  .icon-btn{
+    all:unset;cursor:pointer;width:36px;height:36px;border-radius:12px;background:var(--paper);
+    border:2px solid var(--ink);display:grid;place-items:center;font-size:1rem;
+    box-shadow:2px 2px 0 var(--ink);
+  }
+  .icon-btn:active{transform:translate(2px,2px);box-shadow:none}
+  .sync-dot{width:10px;height:10px;border-radius:50%;background:var(--muted);border:1.5px solid var(--ink);display:inline-block}
+  .sync-dot.ok{background:#4caf50}
+  .sync-dot.err{background:var(--rust)}
+  .sync-dot.busy{background:var(--sun);animation:pulse .8s infinite}
+
+  /* ---------- header hero (Home) ---------- */
+  .hero{position:relative;overflow:hidden;height:155px;background:linear-gradient(#6aa8cf,#cfe6ef);border-bottom:2px solid var(--ink);margin-bottom:14px}
+  .cloud{position:absolute;background:#fff;border-radius:99px;opacity:.9}
+  .cloud::before,.cloud::after{content:"";position:absolute;background:#fff;border-radius:50%}
+  .c1{width:96px;height:26px;top:22px;left:-110px;animation:drift 55s linear infinite}
+  .c1::before{width:42px;height:42px;top:-20px;left:16px}.c1::after{width:32px;height:32px;top:-13px;left:48px}
+  @keyframes drift{to{transform:translateX(calc(100vw + 220px))}}
+  .hero svg.hills{position:absolute;bottom:-1px;left:0;width:100%;height:78px}
+  #mascotBox{position:absolute;bottom:14px;left:16px;right:16px;display:flex;align-items:flex-end;gap:10px}
+  #mascot{width:64px;height:64px;flex:none;animation:idle 3s ease-in-out infinite}
+  #mascot.hop{animation:hop .45s}
+  @keyframes idle{50%{transform:translateY(-4px)}}
+  @keyframes hop{30%{transform:translateY(-18px) scale(1.05,.95)}60%{transform:translateY(0) scale(1.08,.92)}}
+  #bubble{background:var(--paper);border:2px solid var(--ink);border-radius:14px;padding:8px 12px;font-size:.86rem;font-weight:700;margin-bottom:18px;box-shadow:2px 2px 0 var(--ink)}
+
+  /* ---------- views & cards ---------- */
+  .wrap{max-width:740px;margin:0 auto;padding:12px 14px 0}
+  .view{display:none;animation:fadeUp .2s ease}
+  .view.active{display:block}
+  @keyframes fadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+  .card{background:var(--paper);border:2px solid var(--ink);border-radius:18px;padding:16px;margin-bottom:14px;box-shadow:4px 4px 0 var(--ink)}
+  .card h2{font-size:1.05rem;margin-bottom:10px;display:flex;align-items:center;gap:8px}
+  .card h2::after{content:"";flex:1;border-bottom:2px dotted var(--line)}
+
+  .stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .stat{border:2px solid var(--ink);border-radius:14px;padding:11px;position:relative}
+  .stat .lbl{font-size:.7rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;opacity:.75}
+  .stat .num{font-family:Georgia,serif;font-size:1.25rem;font-weight:700;margin-top:2px}
+  .stat .emoji{position:absolute;right:10px;top:8px;font-size:1.2rem}
+  .s1{background:#bcd8c6}.s2{background:#b9cde0}.s3{background:#f4d9a6}.s4{background:#efc3a8}
+  .note{font-size:.75rem;color:var(--muted);margin:8px 0 0}
+
+  /* ---------- forms & buttons ---------- */
+  form,.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .full{grid-column:1/-1}
+  label{font-size:.7rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;display:block;margin-bottom:4px}
+  input,select,textarea{width:100%;padding:10px 12px;border-radius:12px;border:2px solid var(--ink);font:inherit;font-size:.96rem;color:var(--ink);background:#fff;outline:none}
+  textarea{min-height:110px;resize:vertical;line-height:1.45}
+  input:focus,select:focus,textarea:focus{box-shadow:0 0 0 3px var(--sun)}
+  button.primary{font:inherit;font-weight:800;font-size:.96rem;color:#fff;background:var(--forest);border:2px solid var(--ink);border-radius:14px;padding:11px 16px;cursor:pointer;box-shadow:0 3px 0 var(--ink);width:100%}
+  button.primary:active{transform:translateY(3px);box-shadow:none}
+  button.secondary{font:inherit;font-weight:700;font-size:.9rem;color:var(--ink);background:var(--sage);border:2px solid var(--ink);border-radius:12px;padding:9px 12px;cursor:pointer}
+  button.danger{font:inherit;font-weight:700;font-size:.86rem;color:#fff;background:var(--rust);border:2px solid var(--ink);border-radius:12px;padding:8px 12px;cursor:pointer}
+
+  /* ---------- Notion-like rows, pages, chips ---------- */
+  .row{display:flex;align-items:center;gap:11px;padding:10px 4px;border-bottom:2px dotted var(--line);cursor:pointer}
+  .row:last-child{border-bottom:none}
+  .dot{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-size:1.15rem;flex:none;border:2px solid var(--ink);background:#eef3ea}
+  .info{flex:1;min-width:0}
+  .info b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .info small{color:var(--muted);display:block}
+  .badge{display:inline-block;padding:2px 8px;border-radius:99px;font-size:.7rem;font-weight:700;border:1.5px solid var(--ink);background:var(--sky2);margin-right:4px}
+  .badge.goal{background:#f4d9a6}.badge.task{background:#b9cde0}.badge.table{background:#d6c9e6}
+  .done-text{text-decoration:line-through;opacity:.55}
+  .check{width:22px;height:22px;border-radius:7px;border:2px solid var(--ink);display:grid;place-items:center;flex:none;background:#fff;font-size:.8rem}
+  .check.on{background:var(--forest);color:#fff}
+
+  .chips{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:10px}
+  .chip{display:inline-flex;align-items:center;gap:6px;background:var(--sage);border:2px solid var(--ink);padding:4px 7px 4px 10px;border-radius:999px;font-weight:700;font-size:.84rem}
+  .chip button{all:unset;cursor:pointer;width:19px;height:19px;border-radius:50%;background:var(--paper);border:1.5px solid var(--ink);text-align:center;line-height:16px;font-size:.68rem}
+  .addcat{display:flex;gap:8px}
+  .addcat input{flex:1}
+  .addcat button{all:unset;cursor:pointer;background:var(--navy);color:#fff;font-weight:800;border:2px solid var(--ink);border-radius:12px;padding:0 16px;box-shadow:0 3px 0 var(--ink)}
+  .del{all:unset;cursor:pointer;padding:6px;border-radius:10px;opacity:.6}
+  .del:hover{opacity:1;background:var(--line)}
+  .empty{text-align:center;color:var(--muted);padding:14px 0;font-size:.9rem}
+
+  /* ---------- Table view ---------- */
+  .table-wrap{overflow-x:auto}
+  table.notion-tbl{width:100%;border-collapse:collapse;font-size:.86rem}
+  table.notion-tbl th,table.notion-tbl td{border:1.5px solid var(--line);padding:8px;text-align:left;vertical-align:middle}
+  table.notion-tbl th{background:#efe9d3;font-size:.74rem;text-transform:uppercase;letter-spacing:.03em}
+  table.notion-tbl tr{cursor:pointer}
+  table.notion-tbl tr:hover td{background:#f7f2e2}
+
+  /* ---------- Breadcrumbs & Page Detail ---------- */
+  .crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:.82rem;color:var(--muted);margin-bottom:10px}
+  .crumbs button{all:unset;cursor:pointer;color:var(--navy);font-weight:700;text-decoration:underline}
+  .prop-grid{display:grid;grid-template-columns:110px 1fr;gap:8px 10px;align-items:center;font-size:.88rem;margin:10px 0}
+  .prop-lbl{color:var(--muted);font-weight:700;font-size:.76rem;text-transform:uppercase}
+
+  /* ---------- Calendar ---------- */
+  .cal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+  .cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+  .cal-dow{text-align:center;font-size:.7rem;font-weight:700;color:var(--muted);padding-bottom:4px}
+  .cal-day{
+    min-height:54px;border:1.5px solid var(--line);border-radius:10px;padding:4px;background:#fff;
+    display:flex;flex-direction:column;justify-content:space-between;cursor:pointer;font-size:.76rem;
+  }
+  .cal-day.today{border:2px solid var(--forest);background:#eaf4d8}
+  .cal-day.sel{border:2px solid var(--navy);background:#dce8f2}
+  .cal-day.empty-day{background:transparent;border-color:transparent;cursor:default}
+  .cal-dots{display:flex;flex-wrap:wrap;gap:2px}
+  .cal-dot{width:6px;height:6px;border-radius:50%;background:var(--navy)}
+  .cal-dot.spend{background:var(--rust)}
+  .cal-dot.goal{background:var(--sun);border:1px solid var(--ink)}
+
+  /* ---------- Spending bars ---------- */
+  .bar{margin:8px 0}
+  .bar .t{display:flex;justify-content:space-between;font-size:.82rem;font-weight:700;margin-bottom:3px}
+  .bar .track{height:12px;background:#efe9d3;border:2px solid var(--ink);border-radius:99px;overflow:hidden}
+  .bar .fill{height:100%}
+  .toolbar{display:flex;gap:10px;align-items:center;margin-bottom:8px}
+  .toolbar select{flex:1}
+  .toolbar span{font-family:Georgia,serif;font-weight:700}
+
+  /* ---------- Android Bottom Nav ---------- */
+  .bottom-nav{
+    position:fixed;bottom:0;left:0;right:0;z-index:30;
+    height:calc(var(--nav-h) + env(safe-area-inset-bottom));
+    padding-bottom:env(safe-area-inset-bottom);
+    background:var(--paper);border-top:2px solid var(--ink);
+    display:grid;grid-template-columns:repeat(4,1fr);
+    box-shadow:0 -4px 12px rgba(43,58,66,.08);
+  }
+  .nav-btn{
+    all:unset;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:2px;font-size:.7rem;font-weight:700;color:var(--muted);transition:color .15s;
+  }
+  .nav-btn .ico{font-size:1.25rem;padding:2px 14px;border-radius:99px;transition:background .15s}
+  .nav-btn.active{color:var(--ink)}
+  .nav-btn.active .ico{background:var(--sky2);border:1.5px solid var(--ink)}
+
+  /* ---------- Modal ---------- */
+  .modal-bg{position:fixed;inset:0;z-index:60;background:rgba(43,58,66,.45);display:none;align-items:flex-end;justify-content:center;padding:12px}
+  .modal-bg.open{display:flex}
+  .modal{width:100%;max-width:540px;background:var(--paper);border:2px solid var(--ink);border-radius:20px;padding:18px;box-shadow:0 -4px 0 var(--ink);max-height:88vh;overflow-y:auto}
+  .modal h2{margin-bottom:12px;display:flex;justify-content:space-between;align-items:center}
+
+  @media(max-width:460px){form,.grid2{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<div id="splash">
+  <svg width="110" height="110" viewBox="0 0 100 100" aria-hidden="true">
+    <circle cx="50" cy="56" r="34" fill="#6f9b78" stroke="#2b3a42" stroke-width="3"/>
+    <path d="M50 22 C42 8 58 2 66 8 C62 18 56 22 50 22Z" fill="#9cc58a" stroke="#2b3a42" stroke-width="3" stroke-linejoin="round"/>
+    <circle cx="38" cy="54" r="7" fill="#fff" stroke="#2b3a42" stroke-width="2.5"/><circle cx="62" cy="54" r="7" fill="#fff" stroke="#2b3a42" stroke-width="2.5"/>
+    <circle cx="39.5" cy="55" r="3" fill="#2b3a42"/><circle cx="60.5" cy="55" r="3" fill="#2b3a42"/>
+    <path d="M44 68 Q50 74 56 68" fill="none" stroke="#2b3a42" stroke-width="2.5" stroke-linecap="round"/>
+  </svg>
+  <h1>Life OS</h1>
+  <p>tap anywhere to begin</p>
+  <svg class="hills" viewBox="0 0 400 120" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 70 Q80 20 170 60 T400 40 V120 H0Z" fill="#8bb98a"/>
+    <path d="M0 95 Q110 55 220 90 T400 75 V120 H0Z" fill="#5f9a74"/>
+  </svg>
+</div>
+
+<div class="topbar">
+  <h1><span id="topTitle">Home</span> <span id="syncDot" class="sync-dot" title="Local mode (configure Neon sync in Settings)"></span></h1>
+  <div class="topbar-actions">
+    <button class="icon-btn" id="syncBtn" title="Sync with Neon">🔄</button>
+    <button class="icon-btn" id="muteBtn" title="Sound on/off">🔊</button>
+    <button class="icon-btn" id="settingsBtn" title="Neon Sync Settings">⚙️</button>
+  </div>
+</div>
+
+<!-- ========== HOME VIEW ========== -->
+<section id="view-home" class="view active">
+  <div class="hero">
+    <div class="cloud c1"></div>
+    <div id="mascotBox">
+      <svg id="mascot" viewBox="0 0 100 100" aria-hidden="true">
+        <circle cx="50" cy="56" r="34" fill="#6f9b78" stroke="#2b3a42" stroke-width="3"/>
+        <path d="M50 22 C42 8 58 2 66 8 C62 18 56 22 50 22Z" fill="#9cc58a" stroke="#2b3a42" stroke-width="3" stroke-linejoin="round"/>
+        <circle cx="38" cy="54" r="7" fill="#fff" stroke="#2b3a42" stroke-width="2.5"/><circle cx="62" cy="54" r="7" fill="#fff" stroke="#2b3a42" stroke-width="2.5"/>
+        <circle cx="39.5" cy="55" r="3" fill="#2b3a42"/><circle cx="60.5" cy="55" r="3" fill="#2b3a42"/>
+        <ellipse cx="28" cy="66" rx="5" ry="3" fill="#e9967a" opacity=".7"/><ellipse cx="72" cy="66" rx="5" ry="3" fill="#e9967a" opacity=".7"/>
+        <path d="M44 68 Q50 74 56 68" fill="none" stroke="#2b3a42" stroke-width="2.5" stroke-linecap="round"/>
+      </svg>
+      <div id="bubble">Welcome back! 🍃</div>
+    </div>
+    <svg class="hills" viewBox="0 0 400 80" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M0 40 Q80 5 170 35 T400 20 V80 H0Z" fill="#8bb98a"/>
+      <path d="M0 62 Q110 35 220 58 T400 45 V80 H0Z" fill="#5f9a74"/>
+    </svg>
+  </div>
+
+  <div class="wrap">
+    <div class="card">
+      <h2>📊 Snapshot</h2>
+      <div class="stats">
+        <div class="stat s1"><span class="emoji">🎯</span><div class="lbl">Goals</div><div class="num" id="homeGoalsCount">0</div></div>
+        <div class="stat s2"><span class="emoji">☑️</span><div class="lbl">Open Tasks</div><div class="num" id="homeTasksCount">0</div></div>
+        <div class="stat s3"><span class="emoji">🍂</span><div class="lbl">This Month</div><div class="num" id="homeMonthSpend">RM 0.00</div></div>
+        <div class="stat s4"><span class="emoji">☀️</span><div class="lbl">Per Day Avg</div><div class="num" id="homeDayAvg">–</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>⚡ Quick Actions</h2>
+      <div class="grid2">
+        <button class="primary" type="button" onclick="openCreateModal('goal', null)">+ New Goal</button>
+        <button class="secondary" type="button" onclick="openCreateModal('task', null)">+ New Task</button>
+        <button class="secondary" type="button" onclick="openCreateModal('page', null)">+ New Page</button>
+        <button class="secondary" type="button" onclick="switchTab('spend')">+ Log Spending</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>✅ Today &amp; Upcoming Tasks</h2>
+      <div id="homeTaskList"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ========== PAGES / GOALS VIEW ========== -->
+<section id="view-pages" class="view">
+  <div class="wrap">
+    <!-- Directory Mode -->
+    <div id="pagesListMode">
+      <div class="card">
+        <h2>🗂️ Workspace</h2>
+        <div class="toolbar">
+          <select id="pageViewMode">
+            <option value="cards">Cards View</option>
+            <option value="table">Table View</option>
+          </select>
+          <select id="pageTypeFilter">
+            <option value="all">All Types</option>
+            <option value="goal">🎯 Goals</option>
+            <option value="page">📄 Pages</option>
+            <option value="task">☑️ Tasks</option>
+          </select>
+        </div>
+        <div class="grid2" style="margin-bottom:10px">
+          <button class="primary" type="button" onclick="openCreateModal('goal', null)">+ Goal</button>
+          <button class="secondary" type="button" onclick="openCreateModal('page', null)">+ Page / Task</button>
+        </div>
+        <div id="pagesContainer"></div>
+      </div>
+    </div>
+
+    <!-- Detail Mode (Open a Goal/Page, add sub-pages, tasks, properties, links) -->
+    <div id="pageDetailMode" style="display:none">
+      <div class="crumbs" id="pageCrumbs"></div>
+      <div class="card">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+          <input id="detailIcon" style="width:52px;text-align:center;font-size:1.2rem;padding:6px" maxlength="4">
+          <input id="detailTitle" style="flex:1;font-family:Georgia,serif;font-size:1.15rem;font-weight:700">
+        </div>
+        <div class="prop-grid">
+          <div class="prop-lbl">Type</div>
+          <div>
+            <select id="detailType">
+              <option value="goal">🎯 Goal</option>
+              <option value="page">📄 Page</option>
+              <option value="task">☑️ Task</option>
+              <option value="table">📊 Table</option>
+            </select>
+          </div>
+          <div class="prop-lbl">Status</div>
+          <div>
+            <select id="detailStatus">
+              <option value="Not Started">Not Started</option>
+              <option value="In Progress">In Progress</option>
+              <option value="Done">Done</option>
+            </select>
+          </div>
+          <div class="prop-lbl">Due Date</div>
+          <div><input id="detailDue" type="date"></div>
+          <div class="prop-lbl">Done?</div>
+          <div style="display:flex;align-items:center;gap:8px">
+            <input id="detailDone" type="checkbox" style="width:20px;height:20px">
+            <label for="detailDone" style="margin:0">Mark complete</label>
+          </div>
+          <div class="prop-lbl">Tags</div>
+          <div><input id="detailTags" placeholder="e.g. health, work, 2027"></div>
+        </div>
+        <label>Page Content / Notes</label>
+        <textarea id="detailContent" placeholder="Write notes, plans, or checklists here..."></textarea>
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <button class="primary" type="button" id="saveDetailBtn">Save Page</button>
+          <button class="danger" type="button" id="deleteDetailBtn">Delete</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>↳ Sub-pages &amp; Tasks</h2>
+        <div class="grid2" style="margin-bottom:8px">
+          <button class="secondary" type="button" id="addSubPageBtn">+ Sub-page</button>
+          <button class="secondary" type="button" id="addSubTaskBtn">+ Sub-task</button>
+        </div>
+        <div id="subPagesList"></div>
+      </div>
+
+      <div class="card">
+        <h2>🔗 Interconnected Links</h2>
+        <div style="display:flex;gap:8px;margin-bottom:10px">
+          <select id="linkTargetSel" style="flex:1"></select>
+          <button class="secondary" type="button" id="addLinkBtn">Link</button>
+        </div>
+        <div id="linksList"></div>
+      </div>
+
+      <div class="card">
+        <h2>💰 Linked Spending</h2>
+        <div id="linkedSpendList"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ========== CALENDAR VIEW ========== -->
+<section id="view-calendar" class="view">
+  <div class="wrap">
+    <div class="card">
+      <div class="cal-head">
+        <button class="icon-btn" id="calPrev" type="button">‹</button>
+        <h2 id="calMonthLabel" style="margin:0">Month</h2>
+        <button class="icon-btn" id="calNext" type="button">›</button>
+      </div>
+      <div class="cal-grid" id="calGrid"></div>
+      <p class="note">Dots: blue = task/page, gold = goal, rust = spending.</p>
+    </div>
+
+    <div class="card">
+      <h2 id="calSelectedTitle">Selected Day</h2>
+      <div id="calSelectedItems"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ========== SPENDING VIEW ========== -->
+<section id="view-spend" class="view">
+  <div class="wrap">
+    <div class="card">
+      <h2>📊 Averages</h2>
+      <div class="stats">
+        <div class="stat s1"><span class="emoji">☀️</span><div class="lbl">Per day</div><div class="num" id="avgDaily">–</div></div>
+        <div class="stat s2"><span class="emoji">🌙</span><div class="lbl">Per month</div><div class="num" id="avgMonthly">–</div></div>
+        <div class="stat s3"><span class="emoji">🍂</span><div class="lbl">This month</div><div class="num" id="thisMonth">–</div></div>
+        <div class="stat s4"><span class="emoji">📜</span><div class="lbl">All time</div><div class="num" id="totalAll">–</div></div>
+      </div>
+      <p class="note" id="avgNote"></p>
+    </div>
+
+    <div class="card">
+      <h2>✍️ New Entry</h2>
+      <form id="spendForm">
+        <div><label>Amount (RM)</label><input id="amount" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" required></div>
+        <div><label>Type</label><select id="category" required></select></div>
+        <div><label>Date</label><input id="date" type="date" required></div>
+        <div><label>Link to Goal/Page</label><select id="spendPageLink"><option value="">— None —</option></select></div>
+        <div class="full"><label>Note</label><input id="note" type="text" placeholder="optional" maxlength="60"></div>
+        <div class="full"><button class="primary" type="submit">Add to journal</button></div>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>🏷️ Types</h2>
+      <div class="chips" id="chips"></div>
+      <div class="addcat">
+        <input id="newCat" type="text" placeholder="New type, e.g. 🐱 Pets" maxlength="24">
+        <button id="addCatBtn" type="button">Add</button>
+      </div>
+      <p class="note">Removing a type keeps your old entries; they keep their label.</p>
+    </div>
+
+    <div class="card">
+      <h2>🌲 Where it went</h2>
+      <div id="breakdown"></div>
+    </div>
+
+    <div class="card">
+      <h2>📖 History</h2>
+      <div class="toolbar"><select id="monthFilter"></select><span id="monthTotal"></span></div>
+      <div id="list"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ========== BOTTOM NAV ========== -->
+<nav class="bottom-nav">
+  <button class="nav-btn active" data-tab="home"><span class="ico">🏠</span><span>Home</span></button>
+  <button class="nav-btn" data-tab="pages"><span class="ico">🗂️</span><span>Goals</span></button>
+  <button class="nav-btn" data-tab="calendar"><span class="ico">📅</span><span>Calendar</span></button>
+  <button class="nav-btn" data-tab="spend"><span class="ico">💰</span><span>Spending</span></button>
+</nav>
+
+<!-- ========== CREATE MODAL ========== -->
+<div class="modal-bg" id="createModal">
+  <div class="modal">
+    <h2><span id="createModalTitle">New Item</span> <button class="icon-btn" type="button" onclick="closeModal('createModal')">✕</button></h2>
+    <div class="grid2">
+      <div class="full"><label>Title</label><input id="newPageTitle" placeholder="e.g. Build saving habit"></div>
+      <div><label>Type</label>
+        <select id="newPageType">
+          <option value="goal">🎯 Goal</option>
+          <option value="page">📄 Page</option>
+          <option value="task">☑️ Task</option>
+          <option value="table">📊 Table</option>
+        </select>
+      </div>
+      <div><label>Icon (emoji)</label><input id="newPageIcon" value="🎯" maxlength="4"></div>
+      <div><label>Due Date</label><input id="newPageDue" type="date"></div>
+      <div><label>Status</label>
+        <select id="newPageStatus">
+          <option value="Not Started">Not Started</option>
+          <option value="In Progress">In Progress</option>
+          <option value="Done">Done</option>
+        </select>
+      </div>
+      <div class="full"><button class="primary" type="button" id="confirmCreatePage">Create</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- ========== SETTINGS MODAL (Neon API Bridge) ========== -->
+<div class="modal-bg" id="settingsModal">
+  <div class="modal">
+    <h2><span>⚙️ Neon Sync Settings</span> <button class="icon-btn" type="button" onclick="closeModal('settingsModal')">✕</button></h2>
+    <p class="note" style="margin-top:0;margin-bottom:12px">Leave blank to use offline-only local storage. When your Cloudflare Worker is deployed, paste its URL and API Key here to sync with Neon Postgres.</p>
+    <div class="grid2">
+      <div class="full"><label>Worker URL</label><input id="cfgUrl" placeholder="https://life-os-api.yourname.workers.dev"></div>
+      <div class="full"><label>Personal API Key</label><input id="cfgKey" type="password" placeholder="your secret API key"></div>
+      <div class="full"><button class="primary" type="button" id="saveCfgBtn">Save &amp; Sync Now</button></div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ---------------- helpers & audio ---------------- */
+const $ = id => document.getElementById(id);
+const CUR = "RM ";
+const PALETTE = ["#bcd8c6","#b9cde0","#f4d9a6","#efc3a8","#d6c9e6","#cfe3a8","#e8b9b9","#b7dede"];
+const DEFAULT_CATS = ["🍜 Food","🚌 Transport","🛍️ Shopping","🎮 Fun","🏠 Home","💊 Health","📚 Study"];
+const pad = n => String(n).padStart(2,"0");
+const todayStr = () => { const d=new Date(); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; };
+const parseD = s => { const [y,m,d]=s.split("-").map(Number); return new Date(y,m-1,d); };
+const money = n => CUR + Number(n||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+const esc = s => String(s??"").replace(/[&<>"']/g, ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const emojiOf = c => { const m=String(c).match(/^\p{Extended_Pictographic}\uFE0F?/u); return m?m[0]:"🪙"; };
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c==="x"?r:(r&3|8)).toString(16);}));
+
+let actx=null, muted=false;
+try{ muted=localStorage.getItem("spend_muted")==="1"; }catch(e){}
+function ensureAudio(){ try{ if(!actx) actx=new (window.AudioContext||window.webkitAudioContext)(); if(actx.state==="suspended") actx.resume(); }catch(e){} }
+function tone(f,st,dur,type="sine",vol=.15,slide){ if(!actx||muted) return; const t=actx.currentTime+st,o=actx.createOscillator(),g=actx.createGain(); o.type=type; o.frequency.setValueAtTime(f,t); if(slide) o.frequency.exponentialRampToValueAtTime(slide,t+dur); g.gain.setValueAtTime(.0001,t); g.gain.exponentialRampToValueAtTime(vol,t+.02); g.gain.exponentialRampToValueAtTime(.0001,t+dur); o.connect(g).connect(actx.destination); o.start(t); o.stop(t+dur+.05); }
+const sfx={
+  open(){ [523.25,659.25,783.99,1046.5].forEach((f,i)=>tone(f,i*.11,.6,"triangle",.14)); },
+  coin(){ tone(987.77,0,.08,"square",.07); tone(1318.5,.08,.3,"square",.07); },
+  pop(){ tone(500,0,.1,"sine",.16,860); },
+  del(){ tone(420,0,.2,"triangle",.16,150); },
+  oops(){ tone(200,0,.14,"sawtooth",.07); }
+};
+function updateMute(){ $("muteBtn").textContent=muted?"🔇":"🔊"; }
+$("muteBtn").onclick=()=>{ muted=!muted; try{localStorage.setItem("spend_muted",muted?"1":"0");}catch(e){} updateMute(); ensureAudio(); if(!muted) sfx.pop(); };
+updateMute();
+$("splash").addEventListener("pointerdown",()=>{ ensureAudio(); sfx.open(); $("splash").classList.add("gone"); say("Welcome back! 🍃"); },{once:true});
+
+let sayTimer;
+function say(msg){ $("bubble").textContent=msg; clearTimeout(sayTimer); sayTimer=setTimeout(()=>$("bubble").textContent="Keep it up!",4000); }
+function hop(){ const m=$("mascot"); m.classList.remove("hop"); void m.offsetWidth; m.classList.add("hop"); }
+
+/* ---------------- local-first state ---------------- */
+function load(k,f){ try{ const v=JSON.parse(localStorage.getItem(k)); return v ?? f; }catch(e){ return f; } }
+function save(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
+
+let pages = load("lifeos_pages", []);
+let relations = load("lifeos_relations", []);
+let cats = load("spend_cats", DEFAULT_CATS);
+let items = load("spend_items", []);
+let cfg = load("lifeos_cfg", { url:"", key:"" });
+
+// Seed one starter Goal if brand new
+if (!pages.length) {
+  const gid = uuid();
+  pages.push({
+    id: gid, parent_id: null, page_type: "goal", title: "Organize My Year", icon: "🎯",
+    content: "Tap '+ Sub-page' or '+ Sub-task' below to break this goal down. You can also link spending entries to this goal!",
+    properties: { status: "In Progress", tags: "life, planning" },
+    due_date: todayStr(), is_done: false
+  });
+  save("lifeos_pages", pages);
+}
+
+/* ---------------- Neon Worker Sync ---------------- */
+function setSyncDot(state, msg){
+  const d = $("syncDot");
+  d.className = "sync-dot" + (state ? " " + state : "");
+  if (msg) d.title = msg;
+}
+async function apiCall(path, method="GET", body=null){
+  if (!cfg.url || !cfg.key) return null;
+  const base = cfg.url.replace(/\/+$/,"");
+  const res = await fetch(base + path, {
+    method,
+    headers: { "Content-Type":"application/json", "X-API-Key": cfg.key },
+    body: body ? JSON.stringify(body) : null
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+async function pullSync(){
+  if (!cfg.url || !cfg.key) { setSyncDot("", "Local mode"); return; }
+  setSyncDot("busy", "Syncing...");
+  try {
+    const data = await apiCall("/api/sync", "GET");
+    if (data) {
+      pages = data.pages || [];
+      relations = data.relations || [];
+      if (data.categories && data.categories.length) cats = data.categories;
+      items = data.entries || [];
+      save("lifeos_pages", pages); save("lifeos_relations", relations);
+      save("spend_cats", cats); save("spend_items", items);
+      setSyncDot("ok", "Synced with Neon");
+      renderAll();
+    }
+  } catch (e) {
+    setSyncDot("err", "Sync failed: " + e.message);
+  }
+}
+function bgPush(path, method, body){
+  if (!cfg.url || !cfg.key) return;
+  setSyncDot("busy", "Saving...");
+  apiCall(path, method, body)
+    .then(()=>setSyncDot("ok","Synced with Neon"))
+    .catch(e=>setSyncDot("err","Offline / Sync failed: "+e.message));
+}
+
+/* ---------------- navigation ---------------- */
+let currentTab = "home";
+let activePageId = null;
+let pendingParentId = null;
+let calDate = new Date();
+let calSelected = todayStr();
+
+const TAB_TITLES = { home:"Home", pages:"Goals & Pages", calendar:"Calendar", spend:"Spending" };
+function switchTab(tab){
+  currentTab = tab;
+  document.querySelectorAll(".view").forEach(v=>v.classList.remove("active"));
+  $("view-"+tab).classList.add("active");
+  document.querySelectorAll(".nav-btn").forEach(b=>b.classList.toggle("active", b.dataset.tab===tab));
+  $("topTitle").textContent = TAB_TITLES[tab];
+  if (tab !== "pages") { activePageId = null; }
+  renderAll();
+}
+document.querySelectorAll(".nav-btn").forEach(b=>b.onclick=()=>{ ensureAudio(); switchTab(b.dataset.tab); });
+
+function openModal(id){ $(id).classList.add("open"); }
+function closeModal(id){ $(id).classList.remove("open"); }
+
+$("settingsBtn").onclick=()=>{ $("cfgUrl").value=cfg.url||""; $("cfgKey").value=cfg.key||""; openModal("settingsModal"); };
+$("saveCfgBtn").onclick=()=>{
+  cfg={ url:$("cfgUrl").value.trim(), key:$("cfgKey").value.trim() };
+  save("lifeos_cfg", cfg); closeModal("settingsModal"); pullSync();
+};
+$("syncBtn").onclick=()=>{ ensureAudio(); pullSync(); };
+
+/* ---------------- Pages / Goals CRUD ---------------- */
+function openCreateModal(type, parentId){
+  pendingParentId = parentId || null;
+  $("newPageType").value = type || "page";
+  $("newPageIcon").value = type==="goal"?"🎯":type==="task"?"☑️":type==="table"?"📊":"📄";
+  $("newPageTitle").value = "";
+  $("newPageDue").value = currentTab==="calendar" ? calSelected : "";
+  $("newPageStatus").value = "Not Started";
+  $("createModalTitle").textContent = parentId ? "New Sub-item" : "New " + (type||"Page");
+  openModal("createModal");
+}
+$("confirmCreatePage").onclick=()=>{
+  const title = $("newPageTitle").value.trim();
+  if (!title) { sfx.oops(); return; }
+  const p = {
+    id: uuid(),
+    parent_id: pendingParentId,
+    page_type: $("newPageType").value,
+    title,
+    icon: $("newPageIcon").value.trim() || "📄",
+    content: "",
+    properties: { status: $("newPageStatus").value, tags: "" },
+    due_date: $("newPageDue").value || null,
+    is_done: false
+  };
+  pages.unshift(p);
+  save("lifeos_pages", pages);
+  bgPush("/api/pages", "POST", p);
+  sfx.pop(); hop(); say("Created: " + title);
+  closeModal("createModal");
+  if (!pendingParentId && currentTab==="pages") { activePageId = p.id; }
+  renderAll();
+};
+
+function openPage(id){
+  activePageId = id;
+  if (currentTab !== "pages") switchTab("pages");
+  else renderPages();
+}
+function toggleTaskDone(id, ev){
+  ev.stopPropagation();
+  const p = pages.find(x=>x.id===id);
+  if (!p) return;
+  p.is_done = !p.is_done;
+  p.properties = p.properties || {};
+  p.properties.status = p.is_done ? "Done" : "In Progress";
+  save("lifeos_pages", pages);
+  bgPush("/api/pages", "POST", p);
+  sfx.pop();
+  renderAll();
+}
+
+$("saveDetailBtn").onclick=()=>{
+  const p = pages.find(x=>x.id===activePageId);
+  if (!p) return;
+  p.icon = $("detailIcon").value.trim() || "📄";
+  p.title = $("detailTitle").value.trim() || "Untitled";
+  p.page_type = $("detailType").value;
+  p.due_date = $("detailDue").value || null;
+  p.is_done = $("detailDone").checked;
+  p.content = $("detailContent").value;
+  p.properties = { status: $("detailStatus").value, tags: $("detailTags").value.trim() };
+  save("lifeos_pages", pages);
+  bgPush("/api/pages", "POST", p);
+  sfx.pop(); say("Saved!");
+  renderAll();
+};
+$("deleteDetailBtn").onclick=()=>{
+  if (!activePageId) return;
+  const delId = activePageId;
+  pages = pages.filter(x=>x.id!==delId && x.parent_id!==delId);
+  relations = relations.filter(r=>r.source_id!==delId && r.target_id!==delId);
+  save("lifeos_pages", pages); save("lifeos_relations", relations);
+  bgPush("/api/pages/"+delId, "DELETE");
+  activePageId = null;
+  sfx.del(); renderAll();
+};
+$("addSubPageBtn").onclick=()=>openCreateModal("page", activePageId);
+$("addSubTaskBtn").onclick=()=>openCreateModal("task", activePageId);
+
+$("addLinkBtn").onclick=()=>{
+  const target = $("linkTargetSel").value;
+  if (!target || !activePageId || target===activePageId) return;
+  if (!relations.some(r=>r.source_id===activePageId && r.target_id===target)) {
+    const rel = { source_id: activePageId, target_id: target, label: "related_to" };
+    relations.push(rel);
+    save("lifeos_relations", relations);
+    bgPush("/api/relations", "POST", rel);
+    sfx.pop(); renderPages();
+  }
+};
+
+/* ---------------- render: Home ---------------- */
+function renderHome(){
+  $("homeGoalsCount").textContent = pages.filter(p=>p.page_type==="goal").length;
+  $("homeTasksCount").textContent = pages.filter(p=>p.page_type==="task" && !p.is_done).length;
+  const now=new Date(), ym=`${now.getFullYear()}-${pad(now.getMonth()+1)}`;
+  const thisM=items.filter(i=>i.date.startsWith(ym)).reduce((s,i)=>s+Number(i.amount),0);
+  $("homeMonthSpend").textContent = money(thisM);
+  if (items.length){
+    const total=items.reduce((s,i)=>s+Number(i.amount),0);
+    const first=items.map(i=>parseD(i.date)).sort((a,b)=>a-b)[0];
+    const days=Math.max(1,Math.round((new Date(now.getFullYear(),now.getMonth(),now.getDate())-first)/86400000)+1);
+    $("homeDayAvg").textContent = money(total/days);
+  } else { $("homeDayAvg").textContent = "–"; }
+
+  const openTasks = pages.filter(p=>p.page_type==="task" && !p.is_done)
+    .sort((a,b)=>(a.due_date||"9999").localeCompare(b.due_date||"9999")).slice(0,6);
+  $("homeTaskList").innerHTML = openTasks.length ? openTasks.map(t=>`
+    <div class="row" onclick="openPage('${t.id}')">
+      <div class="check ${t.is_done?"on":""}" onclick="toggleTaskDone('${t.id}',event)">${t.is_done?"✓":""}</div>
+      <div class="info"><b>${esc(t.icon)} ${esc(t.title)}</b><small>${t.due_date?"Due "+esc(t.due_date):"No due date"}</small></div>
+    </div>`).join("") : '<div class="empty">All caught up! Add a task above.</div>';
+}
+
+/* ---------------- render: Pages / Goals ---------------- */
+$("pageViewMode").onchange = renderPages;
+$("pageTypeFilter").onchange = renderPages;
+
+function renderPages(){
+  if (activePageId && pages.some(p=>p.id===activePageId)) {
+    $("pagesListMode").style.display = "none";
+    $("pageDetailMode").style.display = "block";
+    const p = pages.find(x=>x.id===activePageId);
+
+    // Breadcrumbs
+    const trail = [];
+    let cur = p;
+    while (cur) { trail.unshift(cur); cur = cur.parent_id ? pages.find(x=>x.id===cur.parent_id) : null; }
+    $("pageCrumbs").innerHTML = `<button onclick="activePageId=null;renderPages()">Workspace</button>` +
+      trail.map(t=>` › <button onclick="openPage('${t.id}')">${esc(t.icon)} ${esc(t.title)}</button>`).join("");
+
+    $("detailIcon").value = p.icon || "📄";
+    $("detailTitle").value = p.title || "";
+    $("detailType").value = p.page_type || "page";
+    $("detailStatus").value = (p.properties && p.properties.status) || "Not Started";
+    $("detailDue").value = p.due_date || "";
+    $("detailDone").checked = Boolean(p.is_done);
+    $("detailTags").value = (p.properties && p.properties.tags) || "";
+    $("detailContent").value = p.content || "";
+
+    // Sub-pages
+    const kids = pages.filter(x=>x.parent_id===p.id);
+    $("subPagesList").innerHTML = kids.length ? kids.map(k=>`
+      <div class="row" onclick="openPage('${k.id}')">
+        ${k.page_type==="task"?`<div class="check ${k.is_done?"on":""}" onclick="toggleTaskDone('${k.id}',event)">${k.is_done?"✓":""}</div>`:`<div class="dot">${esc(k.icon||"📄")}</div>`}
+        <div class="info"><b class="${k.is_done?"done-text":""}">${esc(k.title)}</b><small><span class="badge ${esc(k.page_type)}">${esc(k.page_type)}</span>${k.due_date?"Due "+esc(k.due_date):""}</small></div>
+      </div>`).join("") : '<div class="empty">No sub-pages or tasks yet.</div>';
+
+    // Relations (two-way)
+    const others = pages.filter(x=>x.id!==p.id);
+    $("linkTargetSel").innerHTML = others.length ? others.map(o=>`<option value="${o.id}">${esc(o.icon)} ${esc(o.title)} (${esc(o.page_type)})</option>`).join("") : '<option value="">No other pages</option>';
+    const rels = relations.filter(r=>r.source_id===p.id || r.target_id===p.id);
+    $("linksList").innerHTML = rels.length ? rels.map(r=>{
+      const otherId = r.source_id===p.id ? r.target_id : r.source_id;
+      const o = pages.find(x=>x.id===otherId);
+      if (!o) return "";
+      return `<div class="row" onclick="openPage('${o.id}')"><div class="dot">${esc(o.icon)}</div><div class="info"><b>${esc(o.title)}</b><small><span class="badge ${esc(o.page_type)}">${esc(o.page_type)}</span> linked</small></div></div>`;
+    }).join("") : '<div class="empty">No linked pages yet.</div>';
+
+    // Linked spending
+    const lSpend = items.filter(i=>i.page_id===p.id);
+    const lTotal = lSpend.reduce((s,i)=>s+Number(i.amount),0);
+    $("linkedSpendList").innerHTML = lSpend.length
+      ? `<p class="note" style="margin-top:0">Total linked: <b>${money(lTotal)}</b></p>` + lSpend.map(i=>`<div class="row"><div class="dot">${emojiOf(i.category)}</div><div class="info"><b>${esc(i.note||i.category)}</b><small>${esc(i.date)}</small></div><b>${money(i.amount)}</b></div>`).join("")
+      : '<div class="empty">No spending linked to this page yet.</div>';
+    return;
+  }
+
+  $("pagesListMode").style.display = "block";
+  $("pageDetailMode").style.display = "none";
+  const fType = $("pageTypeFilter").value;
+  const vMode = $("pageViewMode").value;
+  let list = pages.filter(p => fType==="all" ? !p.parent_id : p.page_type===fType);
+
+  if (!list.length) { $("pagesContainer").innerHTML = '<div class="empty">Nothing here yet. Tap + Goal or + Page above!</div>'; return; }
+  if (vMode === "table") {
+    $("pagesContainer").innerHTML = `<div class="table-wrap"><table class="notion-tbl">
+      <thead><tr><th>Title</th><th>Type</th><th>Status</th><th>Due</th></tr></thead>
+      <tbody>${list.map(p=>`<tr onclick="openPage('${p.id}')">
+        <td><b>${esc(p.icon)} ${esc(p.title)}</b></td>
+        <td><span class="badge ${esc(p.page_type)}">${esc(p.page_type)}</span></td>
+        <td>${esc((p.properties&&p.properties.status)||"—")}</td>
+        <td>${esc(p.due_date||"—")}</td>
+      </tr>`).join("")}</tbody></table></div>`;
+  } else {
+    $("pagesContainer").innerHTML = list.map(p=>{
+      const subCount = pages.filter(x=>x.parent_id===p.id).length;
+      return `<div class="row" onclick="openPage('${p.id}')">
+        <div class="dot">${esc(p.icon||"📄")}</div>
+        <div class="info">
+          <b class="${p.is_done?"done-text":""}">${esc(p.title)}</b>
+          <small><span class="badge ${esc(p.page_type)}">${esc(p.page_type)}</span>${subCount?subCount+" sub-items · ":""}${p.due_date?"Due "+esc(p.due_date):""}</small>
+        </div>
+      </div>`;
+    }).join("");
+  }
+}
+
+/* ---------------- render: Calendar ---------------- */
+$("calPrev").onclick=()=>{ calDate.setMonth(calDate.getMonth()-1); renderCalendar(); };
+$("calNext").onclick=()=>{ calDate.setMonth(calDate.getMonth()+1); renderCalendar(); };
+
+function renderCalendar(){
+  const y=calDate.getFullYear(), m=calDate.getMonth();
+  $("calMonthLabel").textContent = new Date(y,m,1).toLocaleString(undefined,{month:"long",year:"numeric"});
+  const firstDow = new Date(y,m,1).getDay();
+  const daysInM = new Date(y,m+1,0).getDate();
+  const dows = ["S","M","T","W","T","F","S"].map(d=>`<div class="cal-dow">${d}</div>`).join("");
+  let cells = dows;
+  for (let i=0;i<firstDow;i++) cells += `<div class="cal-day empty-day"></div>`;
+  const tStr = todayStr();
+  for (let d=1;d<=daysInM;d++){
+    const ds = `${y}-${pad(m+1)}-${pad(d)}`;
+    const dayPages = pages.filter(p=>p.due_date===ds);
+    const daySpend = items.filter(i=>i.date===ds);
+    const dots = dayPages.map(p=>`<span class="cal-dot ${p.page_type==="goal"?"goal":""}"></span>`).join("") +
+      (daySpend.length?`<span class="cal-dot spend"></span>`:"");
+    cells += `<div class="cal-day ${ds===tStr?"today":""} ${ds===calSelected?"sel":""}" onclick="calSelected='${ds}';renderCalendar()">
+      <b>${d}</b><div class="cal-dots">${dots}</div></div>`;
+  }
+  $("calGrid").innerHTML = cells;
+
+  $("calSelectedTitle").textContent = parseD(calSelected).toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"long",year:"numeric"});
+  const sp = pages.filter(p=>p.due_date===calSelected);
+  const ss = items.filter(i=>i.date===calSelected);
+  let html = "";
+  html += sp.map(p=>`<div class="row" onclick="openPage('${p.id}')"><div class="dot">${esc(p.icon)}</div><div class="info"><b>${esc(p.title)}</b><small><span class="badge ${esc(p.page_type)}">${esc(p.page_type)}</span></small></div></div>`).join("");
+  html += ss.map(i=>`<div class="row"><div class="dot">${emojiOf(i.category)}</div><div class="info"><b>${esc(i.note||i.category)}</b><small>${esc(i.category)}</small></div><b>${money(i.amount)}</b></div>`).join("");
+  $("calSelectedItems").innerHTML = html || '<div class="empty">Nothing scheduled or spent on this day.</div>';
+}
+
+/* ---------------- render: Spending ---------------- */
+const colorFor = c => { const all=[...new Set([...cats,...items.map(i=>i.category)])]; return PALETTE[Math.max(0,all.indexOf(c))%PALETTE.length]; };
+function renderSpend(){
+  $("category").innerHTML = cats.map(c=>`<option>${esc(c)}</option>`).join("");
+  $("spendPageLink").innerHTML = `<option value="">— None —</option>` + pages.map(p=>`<option value="${p.id}">${esc(p.icon)} ${esc(p.title)}</option>`).join("");
+  $("chips").innerHTML = cats.length ? cats.map((c,i)=>`<span class="chip">${esc(c)}<button title="Remove" data-i="${i}">✕</button></span>`).join("")
+    : '<span class="empty">No types yet.</span>';
+  document.querySelectorAll("#chips button").forEach(b=>b.onclick=()=>{
+    const name=cats[+b.dataset.i]; cats.splice(+b.dataset.i,1); save("spend_cats",cats);
+    bgPush("/api/categories","DELETE",{name}); sfx.del(); renderSpend();
+  });
+
+  const total=items.reduce((s,i)=>s+Number(i.amount),0);
+  $("totalAll").textContent=money(total);
+  const now=new Date(), ym=`${now.getFullYear()}-${pad(now.getMonth()+1)}`;
+  $("thisMonth").textContent=money(items.filter(i=>i.date.startsWith(ym)).reduce((s,i)=>s+Number(i.amount),0));
+  if (!items.length){ $("avgDaily").textContent="–"; $("avgMonthly").textContent="–"; $("avgNote").textContent="Add your first entry to see averages."; }
+  else {
+    const first=items.map(i=>parseD(i.date)).sort((a,b)=>a-b)[0];
+    const t0=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+    const days=Math.max(1,Math.round((t0-first)/86400000)+1);
+    const months=Math.max(1,(now.getFullYear()-first.getFullYear())*12+now.getMonth()-first.getMonth()+1);
+    $("avgDaily").textContent=money(total/days);
+    $("avgMonthly").textContent=money(total/months);
+    $("avgNote").textContent=`Based on ${days} day${days>1?"s":""} / ${months} month${months>1?"s":""} since your first entry.`;
+  }
+
+  const months=[...new Set(items.map(i=>i.date.slice(0,7)))].sort().reverse();
+  const cur=$("monthFilter").value||"all";
+  $("monthFilter").innerHTML='<option value="all">All time</option>'+months.map(m=>`<option value="${m}">${parseD(m+"-01").toLocaleString(undefined,{month:"long",year:"numeric"})}</option>`).join("");
+  $("monthFilter").value=(months.includes(cur)||cur==="all")?cur:"all";
+
+  const f=$("monthFilter").value;
+  const list=items.filter(i=>f==="all"||i.date.startsWith(f)).sort((a,b)=>b.date.localeCompare(a.date));
+  $("monthTotal").textContent=money(list.reduce((s,i)=>s+Number(i.amount),0));
+
+  const by={}; list.forEach(i=>by[i.category]=(by[i.category]||0)+Number(i.amount));
+  const e=Object.entries(by).sort((a,b)=>b[1]-a[1]), bt=e.reduce((s,x)=>s+x[1],0);
+  $("breakdown").innerHTML=e.length?e.map(([c,v])=>`<div class="bar"><div class="t"><span>${esc(c)}</span><span>${money(v)} · ${Math.round(v/bt*100)}%</span></div><div class="track"><div class="fill" style="width:${v/bt*100}%;background:${colorFor(c)}"></div></div></div>`).join(""):'<div class="empty">Nothing yet.</div>';
+
+  $("list").innerHTML=list.length?list.map(i=>{
+    const lp=i.page_id?pages.find(p=>p.id===i.page_id):null;
+    return `<div class="row"><div class="dot" style="background:${colorFor(i.category)}">${emojiOf(i.category)}</div>
+      <div class="info"><b>${esc(i.note||i.category)}</b><small>${esc(i.category)} · ${parseD(i.date).toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"})}${lp?" · 🔗 "+esc(lp.title):""}</small></div>
+      <div style="font-family:Georgia,serif;font-weight:700">${money(i.amount)}</div>
+      <button class="del" title="Delete" data-id="${i.id}">🗑️</button></div>`;
+  }).join(""):'<div class="empty">No entries here yet.</div>';
+  document.querySelectorAll(".del").forEach(b=>b.onclick=()=>{
+    const id=b.dataset.id; items=items.filter(i=>String(i.id)!==String(id)); save("spend_items",items);
+    bgPush("/api/spend/"+id,"DELETE"); sfx.del(); renderAll();
+  });
+}
+
+$("spendForm").onsubmit=e=>{
+  e.preventDefault(); ensureAudio();
+  const amount=parseFloat($("amount").value);
+  if (!(amount>=0)||!$("category").value){ sfx.oops(); return; }
+  const entry={
+    id: uuid(), amount, category:$("category").value,
+    date:$("date").value, note:$("note").value.trim(),
+    page_id:$("spendPageLink").value || null
+  };
+  items.unshift(entry); save("spend_items",items);
+  bgPush("/api/spend","POST",entry);
+  sfx.coin(); hop(); say("Noted! "+money(amount)+" 🍃");
+  $("amount").value=""; $("note").value=""; renderAll();
+};
+function addCat(){
+  ensureAudio(); const v=$("newCat").value.trim();
+  if (!v||cats.includes(v)){ sfx.oops(); return; }
+  cats.push(v); save("spend_cats",cats); $("newCat").value="";
+  bgPush("/api/categories","POST",{name:v});
+  sfx.pop(); renderSpend();
+}
+$("addCatBtn").onclick=addCat;
+$("newCat").addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); addCat(); }});
+$("monthFilter").onchange=renderSpend;
+$("date").value=todayStr();
+
+function renderAll(){ renderHome(); renderPages(); renderCalendar(); renderSpend(); }
+renderAll();
+if (cfg.url && cfg.key) pullSync();
+
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+  navigator.serviceWorker.register("./sw.js").catch(()=>{});
+}
+</script>
+</body>
+</html>

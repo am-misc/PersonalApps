@@ -1,0 +1,7 @@
+name = "life-os-api"
+main = "worker.js"
+compatibility_date = "2024-12-01"
+
+# Set secrets via CLI (do NOT put secrets in this file):
+#   wrangler secret put DATABASE_URL
+#   wrangler secret put API_KEY
