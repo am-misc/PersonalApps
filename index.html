@@ -476,6 +476,21 @@
   </div>
 </div>
 
+<!-- ========== EDIT SPENDING MODAL ========== -->
+<div class="modal-bg" id="entryModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="entryModalTitle">
+    <h2><span id="entryModalTitle">✏️ Edit Entry</span> <button class="icon-btn" type="button" aria-label="Close" onclick="closeModal('entryModal')">✕</button></h2>
+    <form id="entryForm">
+      <div><label for="editAmount">Amount (RM)</label><input id="editAmount" type="number" inputmode="decimal" step="0.01" min="0" required></div>
+      <div><label for="editCategory">Type</label><select id="editCategory" required></select></div>
+      <div><label for="editDate">Date</label><input id="editDate" type="date" required></div>
+      <div><label for="editPageLink">Link to Goal/Page</label><select id="editPageLink"></select></div>
+      <div class="full"><label for="editNote">Note</label><input id="editNote" type="text" placeholder="optional" maxlength="60"></div>
+      <div class="full"><button class="primary" type="submit">Save changes</button></div>
+    </form>
+  </div>
+</div>
+
 <!-- ========== SETTINGS MODAL (Neon API Bridge) ========== -->
 <div class="modal-bg" id="settingsModal">
   <div class="modal">
@@ -679,7 +694,7 @@ const pageKey = p => JSON.stringify([p.parent_id,p.page_type,p.title,p.icon,p.co
 // First contact with a database: combine both sides instead of letting either replace the other.
 function firstMerge(server){
   const deletes = queue.filter(q=>q.method==="DELETE");
-  const edited = new Set(queue.filter(q=>q.method==="POST"&&q.path==="/api/pages").map(q=>q.body.id));
+  const edited = new Set(queue.filter(q=>q.method==="POST"&&q.body.id).map(q=>q.body.id));
   const st = applyOps(server, deletes);
   const ops = [];
   const post = (path,body) => ops.push({ qid:uuid(), path, method:"POST", body });
@@ -698,7 +713,7 @@ function firstMerge(server){
   pages.forEach(visit);
   relations.filter(r=>!st.relations.some(x=>sameRel(x,r))).forEach(r=>post("/api/relations",r));
   cats.filter(c=>!st.cats.includes(c)).forEach(name=>post("/api/categories",{name}));
-  items.filter(i=>!st.items.some(x=>x.id===i.id)).forEach(i=>post("/api/spend",i));
+  items.filter(i=>edited.has(i.id) || !st.items.some(x=>x.id===i.id)).forEach(i=>post("/api/spend",i));
   queue = [...deletes, ...ops];
   setState(applyOps(st, ops));
 }
@@ -1002,7 +1017,7 @@ function renderPages(){
     const lSpend = items.filter(i=>i.page_id===p.id);
     const lTotal = lSpend.reduce((s,i)=>s+Number(i.amount),0);
     $("linkedSpendList").innerHTML = lSpend.length
-      ? `<p class="note" style="margin-top:0">Total linked: <b>${money(lTotal)}</b></p>` + lSpend.map(i=>`<div class="row"><div class="dot">${emojiOf(i.category)}</div><div class="info"><b>${esc(i.note||i.category)}</b><small>${esc(i.date)}</small></div><b>${money(i.amount)}</b></div>`).join("")
+      ? `<p class="note" style="margin-top:0">Total linked: <b>${money(lTotal)}</b></p>` + lSpend.map(i=>`<div class="row" onclick="openEntry('${i.id}')"><div class="dot">${emojiOf(i.category)}</div><div class="info"><b>${esc(i.note||i.category)}</b><small>${esc(i.date)}</small></div><b>${money(i.amount)}</b></div>`).join("")
       : '<div class="empty">No spending linked to this page yet.</div>';
     return;
   }
@@ -1059,7 +1074,7 @@ function renderCalendar(){
   const ss = items.filter(i=>i.date===calSelected);
   let html = "";
   html += sp.map(p=>`<div class="row" onclick="openPage('${p.id}')"><div class="dot">${esc(p.icon)}</div><div class="info"><b>${esc(p.title)}</b><small><span class="badge ${esc(p.page_type)}">${esc(p.page_type)}</span></small></div></div>`).join("");
-  html += ss.map(i=>`<div class="row"><div class="dot">${emojiOf(i.category)}</div><div class="info"><b>${esc(i.note||i.category)}</b><small>${esc(i.category)}</small></div><b>${money(i.amount)}</b></div>`).join("");
+  html += ss.map(i=>`<div class="row" onclick="openEntry('${i.id}')"><div class="dot">${emojiOf(i.category)}</div><div class="info"><b>${esc(i.note||i.category)}</b><small>${esc(i.category)}</small></div><b>${money(i.amount)}</b></div>`).join("");
   $("calSelectedItems").innerHTML = html || '<div class="empty">Nothing scheduled or spent on this day.</div>';
 }
 
@@ -1107,12 +1122,13 @@ function renderSpend(){
 
   $("list").innerHTML=list.length?list.map(i=>{
     const lp=i.page_id?pages.find(p=>p.id===i.page_id):null;
-    return `<div class="row"><div class="dot" style="background:${colorFor(i.category)}">${emojiOf(i.category)}</div>
+    return `<div class="row" onclick="openEntry('${i.id}')"><div class="dot" style="background:${colorFor(i.category)}">${emojiOf(i.category)}</div>
       <div class="info"><b>${esc(i.note||i.category)}</b><small>${esc(i.category)} · ${parseD(i.date).toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"})}${lp?" · 🔗 "+esc(lp.title):""}</small></div>
       <div style="font-family:Georgia,serif;font-weight:700">${money(i.amount)}</div>
-      <button class="del" title="Delete" data-id="${i.id}">🗑️</button></div>`;
+      <button class="del" type="button" title="Edit" aria-label="Edit entry">✏️</button><button class="del" type="button" title="Delete" aria-label="Delete entry" data-id="${i.id}">🗑️</button></div>`;
   }).join(""):'<div class="empty">No entries here yet.</div>';
-  document.querySelectorAll("#list .del").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll("#list .del[data-id]").forEach(b=>b.onclick=ev=>{
+    ev.stopPropagation();
     const i=items.find(x=>x.id===b.dataset.id);
     if (!i || !confirm(`Delete ${money(i.amount)} (${i.note||i.category})? This can't be undone.`)) return;
     change("/api/spend/"+i.id,"DELETE"); sfx.del(); renderAll();
@@ -1131,6 +1147,30 @@ $("spendForm").onsubmit=e=>{
   if (!change("/api/spend","POST",entry)) { sfx.oops(); renderAll(); return; }
   sfx.coin(); hop(); say("Noted! "+money(amount)+" 🍃");
   $("amount").value=""; $("note").value=""; $("spendPageLink").value=""; renderAll();
+};
+let editingEntry=null;
+function openEntry(id){
+  const i=items.find(x=>x.id===id);
+  if (!i) return;
+  editingEntry=i;
+  // The entry's own type may have been removed from the list since; still offer it
+  $("editCategory").innerHTML=[...new Set([i.category,...cats])].map(c=>`<option>${esc(c)}</option>`).join("");
+  $("editPageLink").innerHTML='<option value="">— None —</option>'+pages.map(p=>`<option value="${p.id}">${esc(p.icon)} ${esc(p.title)}</option>`).join("");
+  $("editAmount").value=i.amount;
+  $("editCategory").value=i.category;
+  $("editDate").value=i.date;
+  $("editPageLink").value=pages.some(p=>p.id===i.page_id)?i.page_id:"";
+  $("editNote").value=i.note;
+  openModal("entryModal");
+}
+$("entryForm").onsubmit=e=>{
+  e.preventDefault(); ensureAudio();
+  const amount=parseFloat($("editAmount").value);
+  if (!editingEntry || !(amount>=0) || !$("editDate").value){ sfx.oops(); return; }
+  const ok=change("/api/spend","POST",{ ...editingEntry, amount, category:$("editCategory").value,
+    date:$("editDate").value, note:$("editNote").value.trim(), page_id:$("editPageLink").value||null });
+  if (ok) { closeModal("entryModal"); sfx.coin(); toast("Entry updated"); } else sfx.oops();
+  renderAll();
 };
 function addCat(){
   ensureAudio(); const v=$("newCat").value.trim();
