@@ -186,6 +186,12 @@
   .modal{width:100%;max-width:540px;background:var(--paper);border:2px solid var(--ink);border-radius:20px;padding:18px;box-shadow:0 -4px 0 var(--ink);max-height:88vh;overflow-y:auto}
   .modal h2{margin-bottom:12px;display:flex;justify-content:space-between;align-items:center}
 
+  #toast{position:fixed;left:50%;bottom:calc(var(--nav-h) + 16px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:80;
+    max-width:88vw;background:var(--ink);color:#fff;border-radius:12px;padding:10px 14px;font-size:.88rem;font-weight:700;
+    opacity:0;pointer-events:none;transition:opacity .2s}
+  #toast.show{opacity:1}
+  #toast.warn{background:#9c4519}
+
   @media(max-width:460px){form,.grid2{grid-template-columns:1fr}}
 </style>
 </head>
@@ -206,6 +212,8 @@
     <path d="M0 95 Q110 55 220 90 T400 75 V120 H0Z" fill="#5f9a74"/>
   </svg>
 </div>
+
+<div id="toast" role="status" aria-live="polite"></div>
 
 <div class="topbar">
   <h1><span id="topTitle">Home</span> <span id="syncDot" class="sync-dot" title="Local mode (configure Neon sync in Settings)"></span></h1>
@@ -282,6 +290,7 @@
             <option value="goal">🎯 Goals</option>
             <option value="page">📄 Pages</option>
             <option value="task">☑️ Tasks</option>
+            <option value="table">📊 Tables</option>
           </select>
         </div>
         <div class="grid2" style="margin-bottom:10px">
@@ -337,7 +346,7 @@
       </div>
 
       <div class="card">
-        <h2>↳ Sub-pages &amp; Tasks</h2>
+        <h2 id="subHeading">↳ Sub-pages &amp; Tasks</h2>
         <div class="grid2" style="margin-bottom:8px">
           <button class="secondary" type="button" id="addSubPageBtn">+ Sub-page</button>
           <button class="secondary" type="button" id="addSubTaskBtn">+ Sub-task</button>
@@ -515,25 +524,130 @@ function say(msg){ $("bubble").textContent=msg; clearTimeout(sayTimer); sayTimer
 function hop(){ const m=$("mascot"); m.classList.remove("hop"); void m.offsetWidth; m.classList.add("hop"); }
 
 /* ---------------- local-first state ---------------- */
+let toastTimer;
+function toast(msg, warn){
+  const t=$("toast"); t.textContent=msg; t.classList.toggle("warn",!!warn); t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove("show"), warn?7000:2500);
+}
 function load(k,f){ try{ const v=JSON.parse(localStorage.getItem(k)); return v ?? f; }catch(e){ return f; } }
-function save(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
+function save(k,v){
+  try{ localStorage.setItem(k,JSON.stringify(v)); return true; }
+  catch(e){ toast("⚠️ Not saved on this device: browser storage is full or blocked.", true); return false; }
+}
 
-let pages = load("lifeos_pages", []);
-let relations = load("lifeos_relations", []);
-let cats = load("spend_cats", DEFAULT_CATS);
-let items = load("spend_items", []);
-let cfg = load("lifeos_cfg", { url:"", key:"" });
+const isUuid = s => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(s);
+// Returns YYYY-MM-DD or null. Also repairs "Thu Dec 24", which older workers sent
+// without a year: the weekday tells us which nearby year it was.
+function isoDate(v){
+  const s=String(v??"");
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0,10);
+  const m=s.match(/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) (\w{3}) (\d{2})$/);
+  if (!m) return null;
+  const dow=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].indexOf(m[1]);
+  const mon=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"].indexOf(m[2]);
+  const y=new Date().getFullYear();
+  for (const k of [0,-1,1,-2,-3,-4,-5,-6,-7,-8,-9,-10,-11]){
+    const d=new Date(y+k,mon,+m[3]);
+    if (d.getMonth()===mon && d.getDay()===dow) return `${y+k}-${pad(mon+1)}-${m[3]}`;
+  }
+  return null;
+}
+// "Done" lives in both status and is_done; keep the two in agreement.
+function normPage(p){
+  const props={...(p.properties||{})};
+  const done=Boolean(p.is_done)||props.status==="Done";
+  if (done) props.status="Done";
+  return {...p, parent_id:p.parent_id||null, due_date:isoDate(p.due_date), properties:props, is_done:done};
+}
+function normEntry(i){
+  return {...i, id:isUuid(i.id)?i.id:uuid(), amount:Number(i.amount)||0, category:i.category||"Other",
+    date:isoDate(i.date)||todayStr(), note:i.note||"", page_id:i.page_id||null};
+}
+
+let pages, relations, cats, items, cfg;
+let queue;      // changes not yet confirmed by the server, oldest first
+let syncedUrl;  // the worker this device has already been merged with
+function loadState(){
+  pages = load("lifeos_pages", []).map(normPage);
+  relations = load("lifeos_relations", []);
+  cats = load("spend_cats", DEFAULT_CATS.slice());
+  items = load("spend_items", []).map(normEntry);
+  const c = load("lifeos_cfg", { url:"", key:"" });
+  if (!cfg || cfg.url!==c.url || cfg.key!==c.key) cfg = c;   // a running sync compares by identity
+  queue = load("lifeos_queue", []);
+  syncedUrl = load("lifeos_synced_url", null);
+}
+function saveState(){
+  return [["lifeos_pages",pages],["lifeos_relations",relations],["spend_cats",cats],["spend_items",items],["lifeos_queue",queue]]
+    .map(([k,v])=>save(k,v)).every(Boolean);
+}
+const firstRun = load("lifeos_pages", null) === null;
+loadState();
 
 // Seed one starter Goal if brand new
-if (!pages.length) {
-  const gid = uuid();
+const STARTER_TITLE = "Organize My Year";
+const STARTER_TEXT = "Tap '+ Sub-page' or '+ Sub-task' below to break this goal down. You can also link spending entries to this goal!";
+if (firstRun) {
   pages.push({
-    id: gid, parent_id: null, page_type: "goal", title: "Organize My Year", icon: "🎯",
-    content: "Tap '+ Sub-page' or '+ Sub-task' below to break this goal down. You can also link spending entries to this goal!",
+    id: uuid(), parent_id: null, page_type: "goal", title: STARTER_TITLE, icon: "🎯",
+    content: STARTER_TEXT,
     properties: { status: "In Progress", tags: "life, planning" },
     due_date: todayStr(), is_done: false
   });
-  save("lifeos_pages", pages);
+}
+saveState();
+
+function treeIds(list, rootId){
+  const ids=new Set([rootId]);
+  for (let grew=true; grew;){
+    grew=false;
+    list.forEach(p=>{ if (ids.has(p.parent_id) && !ids.has(p.id)) { ids.add(p.id); grew=true; } });
+  }
+  return ids;
+}
+const sameRel = (a,b) => a.source_id===b.source_id && a.target_id===b.target_id && (a.label||"related_to")===(b.label||"related_to");
+const upsert = (list,x) => list.some(o=>o.id===x.id) ? list.map(o=>o.id===x.id?{...o,...x}:o) : [x,...list];
+
+// Applies changes to a {pages,relations,cats,items} state. Used both for edits made
+// here and for replaying unsent edits on top of data that arrives from the server.
+function applyOps(st, ops){
+  let { pages, relations, cats, items } = st;
+  for (const { path, method, body } of ops){
+    const del = method==="DELETE", id = path.split("/")[3];
+    if (path.startsWith("/api/pages")) {
+      if (del) {
+        const gone=treeIds(pages,id);
+        pages=pages.filter(p=>!gone.has(p.id));
+        relations=relations.filter(r=>!gone.has(r.source_id)&&!gone.has(r.target_id));
+        items=items.map(i=>gone.has(i.page_id)?{...i,page_id:null}:i);
+      } else pages=upsert(pages,body);
+    } else if (path.startsWith("/api/spend")) {
+      items = del ? items.filter(i=>i.id!==id) : upsert(items,body);
+    } else if (path==="/api/relations") {
+      relations=relations.filter(r=>!sameRel(r,body));
+      if (!del) relations=[...relations,body];
+    } else if (path==="/api/categories") {
+      if (del) cats=cats.filter(c=>c!==body.name);
+      else if (!cats.includes(body.name)) cats=[...cats,body.name];
+    }
+  }
+  return { pages, relations, cats, items };
+}
+function setState(st){ ({ pages, relations, cats, items } = st); }
+
+// Every edit goes through here. Returns false if it couldn't be stored on this device.
+function change(path, method, body){
+  const op={ qid:uuid(), path, method, body: body ? JSON.parse(JSON.stringify(body)) : null };
+  setState(applyOps({ pages, relations, cats, items }, [op]));
+  if (cfg.url || syncedUrl) enqueue(op);
+  const ok=saveState();
+  sync(false);
+  return ok;
+}
+function enqueue(op){
+  // A newer save of the same page/entry replaces the unsent older one
+  const at = op.method==="POST" && op.body.id ? queue.findIndex(q=>q.method==="POST" && q.path===op.path && q.body.id===op.body.id) : -1;
+  if (at>=0) queue[at]=op; else queue.push(op);
 }
 
 /* ---------------- Neon Worker Sync ---------------- */
@@ -542,42 +656,116 @@ function setSyncDot(state, msg){
   d.className = "sync-dot" + (state ? " " + state : "");
   if (msg) d.title = msg;
 }
-async function apiCall(path, method="GET", body=null){
-  if (!cfg.url || !cfg.key) return null;
-  const base = cfg.url.replace(/\/+$/,"");
-  const res = await fetch(base + path, {
+async function apiCall(c, path, method="GET", body=null){
+  const res = await fetch(c.url.replace(/\/+$/,"") + path, {
     method,
-    headers: { "Content-Type":"application/json", "X-API-Key": cfg.key },
-    body: body ? JSON.stringify(body) : null
+    headers: { "Content-Type":"application/json", "X-API-Key": c.key },
+    body: body ? JSON.stringify(body) : null,
+    signal: AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) {
+    const err = new Error(res.status===401 ? "wrong API key" : `HTTP ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
   return res.json();
 }
-async function pullSync(){
-  if (!cfg.url || !cfg.key) { setSyncDot("", "Local mode"); return; }
-  setSyncDot("busy", "Syncing...");
-  try {
-    const data = await apiCall("/api/sync", "GET");
-    if (data) {
-      pages = data.pages || [];
-      relations = data.relations || [];
-      if (data.categories && data.categories.length) cats = data.categories;
-      items = data.entries || [];
-      save("lifeos_pages", pages); save("lifeos_relations", relations);
-      save("spend_cats", cats); save("spend_items", items);
-      setSyncDot("ok", "Synced with Neon");
-      renderAll();
+
+const isStarter = p => p.title===STARTER_TITLE && p.content===STARTER_TEXT
+  && !pages.some(x=>x.parent_id===p.id) && !items.some(i=>i.page_id===p.id)
+  && !relations.some(r=>r.source_id===p.id||r.target_id===p.id);
+const pageKey = p => JSON.stringify([p.parent_id,p.page_type,p.title,p.icon,p.content||"",p.due_date,p.is_done,p.properties.status||"",p.properties.tags||""]);
+
+// First contact with a database: combine both sides instead of letting either replace the other.
+function firstMerge(server){
+  const deletes = queue.filter(q=>q.method==="DELETE");
+  const edited = new Set(queue.filter(q=>q.method==="POST"&&q.path==="/api/pages").map(q=>q.body.id));
+  const st = applyOps(server, deletes);
+  const ops = [];
+  const post = (path,body) => ops.push({ qid:uuid(), path, method:"POST", body });
+
+  const seen = new Set();
+  const visit = p => {              // parents must reach the server before their children
+    if (seen.has(p.id)) return;
+    seen.add(p.id);
+    const parent = pages.find(x=>x.id===p.parent_id);
+    if (parent) visit(parent);
+    const r = st.pages.find(x=>x.id===p.id);
+    if (!r) { if (!(st.pages.length && isStarter(p))) post("/api/pages",p); return; }
+    const newerThere = p.updated_at && Date.parse(r.updated_at) > Date.parse(p.updated_at);
+    if (pageKey(p)!==pageKey(r) && (edited.has(p.id) || !newerThere)) post("/api/pages",p);
+  };
+  pages.forEach(visit);
+  relations.filter(r=>!st.relations.some(x=>sameRel(x,r))).forEach(r=>post("/api/relations",r));
+  cats.filter(c=>!st.cats.includes(c)).forEach(name=>post("/api/categories",{name}));
+  items.filter(i=>!st.items.some(x=>x.id===i.id)).forEach(i=>post("/api/spend",i));
+  queue = [...deletes, ...ops];
+  setState(applyOps(st, ops));
+}
+
+// Sends unsent changes in order. Anything that fails stays queued.
+async function pushQueue(c){
+  const blocked = new Set();        // ids the server refused; hold back whatever depends on them
+  let error = null;
+  for (const op of queue.slice()){
+    if (!queue.some(q=>q.qid===op.qid)) continue;   // replaced by a newer edit meanwhile
+    const b = op.body||{};
+    if ([b.id,b.parent_id,b.page_id,b.source_id,b.target_id].some(x=>x&&blocked.has(x))) continue;
+    try {
+      await apiCall(c, op.path, op.method, op.body);
+      if (cfg!==c) return null;
+      queue = queue.filter(q=>q.qid!==op.qid);
+      save("lifeos_queue", queue);
+    } catch (e) {
+      error = e;
+      if (e.status!==422) break;
+      if (b.id) blocked.add(b.id);
     }
-  } catch (e) {
-    setSyncDot("err", "Sync failed: " + e.message);
+  }
+  return error;
+}
+async function pull(c){
+  const d = await apiCall(c, "/api/sync");
+  if (cfg!==c) return;
+  if (!Array.isArray(d.pages) || !Array.isArray(d.entries)) throw new Error("unexpected reply from worker");
+  if (detailDirty) commitDetail(true);              // keep what is being typed right now
+  const server = { pages:d.pages.map(normPage), relations:d.relations||[], cats:d.categories||[], items:d.entries.map(normEntry) };
+  if (syncedUrl!==c.url) firstMerge(server);
+  else setState(applyOps(server, queue));
+  if (saveState()) { syncedUrl=c.url; save("lifeos_synced_url", syncedUrl); }
+  renderAll();
+}
+
+// Only one sync runs at a time; requests made meanwhile are picked up by the loop.
+let syncJob=null, syncAgain=false, wantPull=false;
+function sync(withPull){
+  if (!cfg.url || !cfg.key) { setSyncDot("", "Local mode"); return Promise.resolve(); }
+  syncAgain=true; wantPull=wantPull||withPull;
+  if (!syncJob) syncJob=runSync().finally(()=>{ syncJob=null; });
+  return syncJob;
+}
+async function runSync(){
+  while (syncAgain){
+    syncAgain=false;
+    const c=cfg;
+    if (syncedUrl && syncedUrl!==c.url) { queue=[]; syncedUrl=null; save("lifeos_queue",queue); save("lifeos_synced_url",null); }
+    const doPull = wantPull || !syncedUrl;
+    wantPull=false;
+    setSyncDot("busy", "Syncing...");
+    let error=null;
+    try {
+      if (!syncedUrl) await pull(c);                // merge first, then upload
+      if (cfg===c) error = await pushQueue(c);
+      if (cfg===c && doPull) await pull(c);
+    } catch (e) { error = error || e; }
+    if (cfg!==c) continue;
+    if (error) setSyncDot("err", `Sync failed (${error.message}). ${queue.length} change(s) waiting; they will be retried.`);
+    else setSyncDot("ok", "Synced with Neon");
   }
 }
-function bgPush(path, method, body){
-  if (!cfg.url || !cfg.key) return;
-  setSyncDot("busy", "Saving...");
-  apiCall(path, method, body)
-    .then(()=>setSyncDot("ok","Synced with Neon"))
-    .catch(e=>setSyncDot("err","Offline / Sync failed: "+e.message));
+function manualSync(){
+  if (!cfg.url || !cfg.key) { toast("Add your Worker URL and API key in Settings to sync."); return; }
+  sync(true).then(()=>{ const bad=$("syncDot").classList.contains("err"); toast(bad?"⚠️ "+$("syncDot").title:"Synced ✓", bad); });
 }
 
 /* ---------------- navigation ---------------- */
@@ -594,7 +782,7 @@ function switchTab(tab){
   $("view-"+tab).classList.add("active");
   document.querySelectorAll(".nav-btn").forEach(b=>b.classList.toggle("active", b.dataset.tab===tab));
   $("topTitle").textContent = TAB_TITLES[tab];
-  if (tab !== "pages") { activePageId = null; }
+  if (tab !== "pages") { leaveDetail(null); activePageId = null; }
   renderAll();
 }
 document.querySelectorAll(".nav-btn").forEach(b=>b.onclick=()=>{ ensureAudio(); switchTab(b.dataset.tab); });
@@ -605,9 +793,9 @@ function closeModal(id){ $(id).classList.remove("open"); }
 $("settingsBtn").onclick=()=>{ $("cfgUrl").value=cfg.url||""; $("cfgKey").value=cfg.key||""; openModal("settingsModal"); };
 $("saveCfgBtn").onclick=()=>{
   cfg={ url:$("cfgUrl").value.trim(), key:$("cfgKey").value.trim() };
-  save("lifeos_cfg", cfg); closeModal("settingsModal"); pullSync();
+  save("lifeos_cfg", cfg); closeModal("settingsModal"); if (cfg.url && cfg.key) manualSync(); else sync(false);
 };
-$("syncBtn").onclick=()=>{ ensureAudio(); pullSync(); };
+$("syncBtn").onclick=()=>{ ensureAudio(); manualSync(); };
 
 /* ---------------- Pages / Goals CRUD ---------------- */
 function openCreateModal(type, parentId){
@@ -632,18 +820,17 @@ $("confirmCreatePage").onclick=()=>{
     content: "",
     properties: { status: $("newPageStatus").value, tags: "" },
     due_date: $("newPageDue").value || null,
-    is_done: false
+    is_done: $("newPageStatus").value === "Done",
+    updated_at: new Date().toISOString()
   };
-  pages.unshift(p);
-  save("lifeos_pages", pages);
-  bgPush("/api/pages", "POST", p);
-  sfx.pop(); hop(); say("Created: " + title);
+  if (change("/api/pages", "POST", p)) { sfx.pop(); hop(); say("Created: " + title); }
   closeModal("createModal");
   if (!pendingParentId && currentTab==="pages") { activePageId = p.id; }
   renderAll();
 };
 
 function openPage(id){
+  leaveDetail(id);
   activePageId = id;
   if (currentTab !== "pages") switchTab("pages");
   else renderPages();
@@ -652,54 +839,76 @@ function toggleTaskDone(id, ev){
   ev.stopPropagation();
   const p = pages.find(x=>x.id===id);
   if (!p) return;
-  p.is_done = !p.is_done;
-  p.properties = p.properties || {};
-  p.properties.status = p.is_done ? "Done" : "In Progress";
-  save("lifeos_pages", pages);
-  bgPush("/api/pages", "POST", p);
+  const done = !p.is_done;
+  change("/api/pages", "POST", { ...p, is_done:done, properties:{ ...p.properties, status:done?"Done":"In Progress" }, updated_at:new Date().toISOString() });
   sfx.pop();
   renderAll();
 }
 
+// The open page's form. While it has unsaved typing (detailDirty), re-renders leave it alone;
+// leaving the page or the app saves it.
+let detailDirty=false, detailShownId=null;
+const DETAIL_FIELDS=["detailIcon","detailTitle","detailType","detailStatus","detailDue","detailDone","detailTags","detailContent"];
+DETAIL_FIELDS.forEach(f=>["input","change"].forEach(ev=>$(f).addEventListener(ev,()=>{ detailDirty=true; })));
+$("detailStatus").addEventListener("change",()=>{ $("detailDone").checked = $("detailStatus").value==="Done"; });
+$("detailDone").addEventListener("change",()=>{ $("detailStatus").value = $("detailDone").checked ? "Done" : "In Progress"; });
+
+function commitDetail(stillEditing){
+  const p = pages.find(x=>x.id===detailShownId);
+  if (!p) { detailDirty=false; return false; }
+  const status = $("detailStatus").value;
+  const ok = change("/api/pages", "POST", {
+    ...p,
+    icon: $("detailIcon").value.trim() || "📄",
+    title: $("detailTitle").value.trim() || "Untitled",
+    page_type: $("detailType").value,
+    due_date: $("detailDue").value || null,
+    is_done: status==="Done",
+    content: $("detailContent").value,
+    properties: { ...p.properties, status, tags: $("detailTags").value.trim() },
+    updated_at: new Date().toISOString()
+  });
+  if (!stillEditing) detailDirty=false;
+  return ok;
+}
+function leaveDetail(nextId){ if (detailDirty && nextId!==detailShownId) commitDetail(); }
+function backToWorkspace(){ leaveDetail(null); activePageId=null; renderPages(); }
+document.addEventListener("visibilitychange",()=>{
+  if (document.visibilityState==="hidden") { if (detailDirty) commitDetail(true); }
+  else if (queue.length) sync(false);
+});
+
 $("saveDetailBtn").onclick=()=>{
-  const p = pages.find(x=>x.id===activePageId);
-  if (!p) return;
-  p.icon = $("detailIcon").value.trim() || "📄";
-  p.title = $("detailTitle").value.trim() || "Untitled";
-  p.page_type = $("detailType").value;
-  p.due_date = $("detailDue").value || null;
-  p.is_done = $("detailDone").checked;
-  p.content = $("detailContent").value;
-  p.properties = { status: $("detailStatus").value, tags: $("detailTags").value.trim() };
-  save("lifeos_pages", pages);
-  bgPush("/api/pages", "POST", p);
-  sfx.pop(); say("Saved!");
+  if (commitDetail()) { sfx.pop(); say("Saved!"); toast("Saved!"); } else sfx.oops();
   renderAll();
 };
 $("deleteDetailBtn").onclick=()=>{
-  if (!activePageId) return;
-  const delId = activePageId;
-  pages = pages.filter(x=>x.id!==delId && x.parent_id!==delId);
-  relations = relations.filter(r=>r.source_id!==delId && r.target_id!==delId);
-  save("lifeos_pages", pages); save("lifeos_relations", relations);
-  bgPush("/api/pages/"+delId, "DELETE");
+  const p = pages.find(x=>x.id===activePageId);
+  if (!p) return;
+  const subs = treeIds(pages, p.id).size - 1;
+  if (!confirm(`Delete "${p.title}"${subs?` and the ${subs} item${subs>1?"s":""} inside it`:""}? This can't be undone.`)) return;
+  detailDirty = false;
   activePageId = null;
+  change("/api/pages/"+p.id, "DELETE");
   sfx.del(); renderAll();
 };
 $("addSubPageBtn").onclick=()=>openCreateModal("page", activePageId);
 $("addSubTaskBtn").onclick=()=>openCreateModal("task", activePageId);
 
 $("addLinkBtn").onclick=()=>{
-  const target = $("linkTargetSel").value;
-  if (!target || !activePageId || target===activePageId) return;
-  if (!relations.some(r=>r.source_id===activePageId && r.target_id===target)) {
-    const rel = { source_id: activePageId, target_id: target, label: "related_to" };
-    relations.push(rel);
-    save("lifeos_relations", relations);
-    bgPush("/api/relations", "POST", rel);
-    sfx.pop(); renderPages();
-  }
+  const target = $("linkTargetSel").value, me = activePageId;
+  if (!target || !me || target===me) return;
+  if (relations.some(r=>(r.source_id===me && r.target_id===target)||(r.source_id===target && r.target_id===me))) { toast("Already linked."); return; }
+  change("/api/relations", "POST", { source_id: me, target_id: target, label: "related_to" });
+  sfx.pop(); renderPages();
 };
+function unlinkPage(otherId, ev){
+  ev.stopPropagation();
+  const me = activePageId;
+  relations.filter(r=>(r.source_id===me && r.target_id===otherId)||(r.source_id===otherId && r.target_id===me))
+    .forEach(r=>change("/api/relations", "DELETE", { source_id:r.source_id, target_id:r.target_id, label:r.label||"related_to" }));
+  sfx.del(); renderPages();
+}
 
 /* ---------------- render: Home ---------------- */
 function renderHome(){
@@ -728,6 +937,17 @@ function renderHome(){
 $("pageViewMode").onchange = renderPages;
 $("pageTypeFilter").onchange = renderPages;
 
+function tableHtml(list){
+  return `<div class="table-wrap"><table class="notion-tbl">
+      <thead><tr><th>Title</th><th>Type</th><th>Status</th><th>Due</th><th>Tags</th></tr></thead>
+      <tbody>${list.map(p=>`<tr onclick="openPage('${p.id}')">
+        <td><b>${esc(p.icon)} ${esc(p.title)}</b></td>
+        <td><span class="badge ${esc(p.page_type)}">${esc(p.page_type)}</span></td>
+        <td>${esc((p.properties&&p.properties.status)||"—")}</td>
+        <td>${esc(p.due_date||"—")}</td>
+        <td>${esc((p.properties&&p.properties.tags)||"—")}</td>
+      </tr>`).join("")}</tbody></table></div>`;
+}
 function renderPages(){
   if (activePageId && pages.some(p=>p.id===activePageId)) {
     $("pagesListMode").style.display = "none";
@@ -738,35 +958,44 @@ function renderPages(){
     const trail = [];
     let cur = p;
     while (cur) { trail.unshift(cur); cur = cur.parent_id ? pages.find(x=>x.id===cur.parent_id) : null; }
-    $("pageCrumbs").innerHTML = `<button onclick="activePageId=null;renderPages()">Workspace</button>` +
+    $("pageCrumbs").innerHTML = `<button onclick="backToWorkspace()">Workspace</button>` +
       trail.map(t=>` › <button onclick="openPage('${t.id}')">${esc(t.icon)} ${esc(t.title)}</button>`).join("");
 
-    $("detailIcon").value = p.icon || "📄";
-    $("detailTitle").value = p.title || "";
-    $("detailType").value = p.page_type || "page";
-    $("detailStatus").value = (p.properties && p.properties.status) || "Not Started";
-    $("detailDue").value = p.due_date || "";
-    $("detailDone").checked = Boolean(p.is_done);
-    $("detailTags").value = (p.properties && p.properties.tags) || "";
-    $("detailContent").value = p.content || "";
+    if (!detailDirty || detailShownId!==p.id) {
+      $("detailIcon").value = p.icon || "📄";
+      $("detailTitle").value = p.title || "";
+      $("detailType").value = p.page_type || "page";
+      $("detailStatus").value = (p.properties && p.properties.status) || "Not Started";
+      $("detailDue").value = p.due_date || "";
+      $("detailDone").checked = Boolean(p.is_done);
+      $("detailTags").value = (p.properties && p.properties.tags) || "";
+      $("detailContent").value = p.content || "";
+      detailShownId = p.id; detailDirty = false;
+    }
 
     // Sub-pages
     const kids = pages.filter(x=>x.parent_id===p.id);
-    $("subPagesList").innerHTML = kids.length ? kids.map(k=>`
+    const isTable = p.page_type==="table";
+    $("subHeading").textContent = isTable ? "📊 Rows" : "↳ Sub-pages & Tasks";
+    $("addSubPageBtn").textContent = isTable ? "+ Row" : "+ Sub-page";
+    $("addSubTaskBtn").textContent = isTable ? "+ Task row" : "+ Sub-task";
+    $("subPagesList").innerHTML = isTable && kids.length ? tableHtml(kids) : kids.length ? kids.map(k=>`
       <div class="row" onclick="openPage('${k.id}')">
         ${k.page_type==="task"?`<div class="check ${k.is_done?"on":""}" onclick="toggleTaskDone('${k.id}',event)">${k.is_done?"✓":""}</div>`:`<div class="dot">${esc(k.icon||"📄")}</div>`}
         <div class="info"><b class="${k.is_done?"done-text":""}">${esc(k.title)}</b><small><span class="badge ${esc(k.page_type)}">${esc(k.page_type)}</span>${k.due_date?"Due "+esc(k.due_date):""}</small></div>
-      </div>`).join("") : '<div class="empty">No sub-pages or tasks yet.</div>';
+      </div>`).join("") : `<div class="empty">${isTable?"No rows yet. Tap + Row to add one.":"No sub-pages or tasks yet."}</div>`;
 
     // Relations (two-way)
     const others = pages.filter(x=>x.id!==p.id);
+    const linkPick = $("linkTargetSel").value;
     $("linkTargetSel").innerHTML = others.length ? others.map(o=>`<option value="${o.id}">${esc(o.icon)} ${esc(o.title)} (${esc(o.page_type)})</option>`).join("") : '<option value="">No other pages</option>';
+    if (others.some(o=>o.id===linkPick)) $("linkTargetSel").value = linkPick;
     const rels = relations.filter(r=>r.source_id===p.id || r.target_id===p.id);
     $("linksList").innerHTML = rels.length ? rels.map(r=>{
       const otherId = r.source_id===p.id ? r.target_id : r.source_id;
       const o = pages.find(x=>x.id===otherId);
       if (!o) return "";
-      return `<div class="row" onclick="openPage('${o.id}')"><div class="dot">${esc(o.icon)}</div><div class="info"><b>${esc(o.title)}</b><small><span class="badge ${esc(o.page_type)}">${esc(o.page_type)}</span> linked</small></div></div>`;
+      return `<div class="row" onclick="openPage('${o.id}')"><div class="dot">${esc(o.icon)}</div><div class="info"><b>${esc(o.title)}</b><small><span class="badge ${esc(o.page_type)}">${esc(o.page_type)}</span> linked</small></div><button class="del" type="button" title="Remove link" aria-label="Remove link" onclick="unlinkPage('${o.id}',event)">✕</button></div>`;
     }).join("") : '<div class="empty">No linked pages yet.</div>';
 
     // Linked spending
@@ -782,18 +1011,11 @@ function renderPages(){
   $("pageDetailMode").style.display = "none";
   const fType = $("pageTypeFilter").value;
   const vMode = $("pageViewMode").value;
-  let list = pages.filter(p => fType==="all" ? !p.parent_id : p.page_type===fType);
+  let list = pages.filter(p => fType==="all" ? !p.parent_id || !pages.some(x=>x.id===p.parent_id) : p.page_type===fType);
 
   if (!list.length) { $("pagesContainer").innerHTML = '<div class="empty">Nothing here yet. Tap + Goal or + Page above!</div>'; return; }
   if (vMode === "table") {
-    $("pagesContainer").innerHTML = `<div class="table-wrap"><table class="notion-tbl">
-      <thead><tr><th>Title</th><th>Type</th><th>Status</th><th>Due</th></tr></thead>
-      <tbody>${list.map(p=>`<tr onclick="openPage('${p.id}')">
-        <td><b>${esc(p.icon)} ${esc(p.title)}</b></td>
-        <td><span class="badge ${esc(p.page_type)}">${esc(p.page_type)}</span></td>
-        <td>${esc((p.properties&&p.properties.status)||"—")}</td>
-        <td>${esc(p.due_date||"—")}</td>
-      </tr>`).join("")}</tbody></table></div>`;
+    $("pagesContainer").innerHTML = tableHtml(list);
   } else {
     $("pagesContainer").innerHTML = list.map(p=>{
       const subCount = pages.filter(x=>x.parent_id===p.id).length;
@@ -809,8 +1031,8 @@ function renderPages(){
 }
 
 /* ---------------- render: Calendar ---------------- */
-$("calPrev").onclick=()=>{ calDate.setMonth(calDate.getMonth()-1); renderCalendar(); };
-$("calNext").onclick=()=>{ calDate.setMonth(calDate.getMonth()+1); renderCalendar(); };
+$("calPrev").onclick=()=>{ calDate=new Date(calDate.getFullYear(),calDate.getMonth()-1,1); renderCalendar(); };
+$("calNext").onclick=()=>{ calDate=new Date(calDate.getFullYear(),calDate.getMonth()+1,1); renderCalendar(); };
 
 function renderCalendar(){
   const y=calDate.getFullYear(), m=calDate.getMonth();
@@ -844,13 +1066,15 @@ function renderCalendar(){
 /* ---------------- render: Spending ---------------- */
 const colorFor = c => { const all=[...new Set([...cats,...items.map(i=>i.category)])]; return PALETTE[Math.max(0,all.indexOf(c))%PALETTE.length]; };
 function renderSpend(){
+  const catPick=$("category").value, linkPick=$("spendPageLink").value;   // a sync must not change a half-filled form
   $("category").innerHTML = cats.map(c=>`<option>${esc(c)}</option>`).join("");
   $("spendPageLink").innerHTML = `<option value="">— None —</option>` + pages.map(p=>`<option value="${p.id}">${esc(p.icon)} ${esc(p.title)}</option>`).join("");
+  if (cats.includes(catPick)) $("category").value=catPick;
+  if (pages.some(p=>p.id===linkPick)) $("spendPageLink").value=linkPick;
   $("chips").innerHTML = cats.length ? cats.map((c,i)=>`<span class="chip">${esc(c)}<button title="Remove" data-i="${i}">✕</button></span>`).join("")
     : '<span class="empty">No types yet.</span>';
   document.querySelectorAll("#chips button").forEach(b=>b.onclick=()=>{
-    const name=cats[+b.dataset.i]; cats.splice(+b.dataset.i,1); save("spend_cats",cats);
-    bgPush("/api/categories","DELETE",{name}); sfx.del(); renderSpend();
+    change("/api/categories","DELETE",{name:cats[+b.dataset.i]}); sfx.del(); renderSpend();
   });
 
   const total=items.reduce((s,i)=>s+Number(i.amount),0);
@@ -888,9 +1112,10 @@ function renderSpend(){
       <div style="font-family:Georgia,serif;font-weight:700">${money(i.amount)}</div>
       <button class="del" title="Delete" data-id="${i.id}">🗑️</button></div>`;
   }).join(""):'<div class="empty">No entries here yet.</div>';
-  document.querySelectorAll(".del").forEach(b=>b.onclick=()=>{
-    const id=b.dataset.id; items=items.filter(i=>String(i.id)!==String(id)); save("spend_items",items);
-    bgPush("/api/spend/"+id,"DELETE"); sfx.del(); renderAll();
+  document.querySelectorAll("#list .del").forEach(b=>b.onclick=()=>{
+    const i=items.find(x=>x.id===b.dataset.id);
+    if (!i || !confirm(`Delete ${money(i.amount)} (${i.note||i.category})? This can't be undone.`)) return;
+    change("/api/spend/"+i.id,"DELETE"); sfx.del(); renderAll();
   });
 }
 
@@ -903,16 +1128,14 @@ $("spendForm").onsubmit=e=>{
     date:$("date").value, note:$("note").value.trim(),
     page_id:$("spendPageLink").value || null
   };
-  items.unshift(entry); save("spend_items",items);
-  bgPush("/api/spend","POST",entry);
+  if (!change("/api/spend","POST",entry)) { sfx.oops(); renderAll(); return; }
   sfx.coin(); hop(); say("Noted! "+money(amount)+" 🍃");
-  $("amount").value=""; $("note").value=""; renderAll();
+  $("amount").value=""; $("note").value=""; $("spendPageLink").value=""; renderAll();
 };
 function addCat(){
   ensureAudio(); const v=$("newCat").value.trim();
   if (!v||cats.includes(v)){ sfx.oops(); return; }
-  cats.push(v); save("spend_cats",cats); $("newCat").value="";
-  bgPush("/api/categories","POST",{name:v});
+  change("/api/categories","POST",{name:v}); $("newCat").value="";
   sfx.pop(); renderSpend();
 }
 $("addCatBtn").onclick=addCat;
@@ -922,7 +1145,12 @@ $("date").value=todayStr();
 
 function renderAll(){ renderHome(); renderPages(); renderCalendar(); renderSpend(); }
 renderAll();
-if (cfg.url && cfg.key) pullSync();
+sync(true);
+window.addEventListener("online",()=>sync(true));
+// Another tab of this app changed the data: use its version instead of overwriting it later
+window.addEventListener("storage",e=>{
+  if (/^(lifeos_|spend_(cats|items))/.test(e.key||"")) { loadState(); renderAll(); }
+});
 
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   navigator.serviceWorker.register("./sw.js").catch(()=>{});

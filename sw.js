@@ -1,5 +1,8 @@
 // Service Worker — caches app shell for instant offline launch on Android
-const CACHE = "life-os-v2";
+// All apps on the same github.io address share one cache storage, so only ever
+// touch caches that start with this prefix.
+const PREFIX = "life-os-";
+const CACHE = PREFIX + "v3";
 const FILES = [
   "./",
   "./index.html",
@@ -18,7 +21,7 @@ self.addEventListener("install", e => {
 self.addEventListener("activate", e => {
   e.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k.startsWith(PREFIX) && k !== CACHE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -32,10 +35,17 @@ self.addEventListener("fetch", e => {
   e.respondWith(
     fetch(e.request)
       .then(res => {
-        const copy = res.clone();
-        caches.open(CACHE).then(c => c.put(e.request, copy));
+        if (res.ok) {
+          const copy = res.clone();
+          e.waitUntil(caches.open(CACHE).then(c => c.put(e.request, copy)));
+        }
         return res;
       })
-      .catch(() => caches.match(e.request).then(r => r || caches.match("./index.html")))
+      .catch(async () => {
+        const c = await caches.open(CACHE);
+        const hit = await c.match(e.request)
+          || (e.request.mode === "navigate" && await c.match("./index.html"));
+        return hit || Response.error();
+      })
   );
 });
