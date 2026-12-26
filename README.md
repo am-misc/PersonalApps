@@ -5,7 +5,7 @@ A cozy, Android-native-feeling Progressive Web App (PWA) combining **Goals**, **
 ## Folder Structure
 
 ```
-personal-life-os/
+PersonalApps/
 ├── index.html              # Complete frontend (Home, Goals/Pages, Calendar, Spending)
 ├── manifest.json           # Android PWA manifest (standalone app experience)
 ├── sw.js                   # Offline service worker
@@ -64,7 +64,7 @@ personal-life-os/
 ## Step 3: Host on GitHub Pages
 
 1. Create a new GitHub repository (e.g. `life-os`).
-2. Upload `index.html`, `manifest.json`, `sw.js`, and the `icons/` folder to the root of the repository. (You do **not** need to upload `schema.sql` or `worker/` to GitHub Pages, though it's safe since there are no secrets in them.)
+2. Upload `index.html`, `manifest.json`, `sw.js`, and the `icons/` folder to the root of the repository. Keep `worker/` and `schema.sql` in the repository too, so the sync code isn't lost; they contain no secrets.
 3. Go to **Settings → Pages** in your GitHub repository.
 4. Under **Build and deployment**, set **Source** to **Deploy from a branch**, pick `main` and `/ (root)`, then click **Save**.
 5. Wait ~1 minute and open your GitHub Pages URL on Chrome on Android.
@@ -81,3 +81,22 @@ personal-life-os/
 6. The status dot next to the title will turn **green** when synced with Neon.
 
 > Note: Even before connecting Neon, the app works immediately offline using `localStorage`.
+
+---
+
+## How sync behaves
+
+- **First connection:** data on the device and data in Neon are combined. Nothing on either side is wiped.
+- **Offline changes** are queued on the device and sent, in order, once the connection is back.
+- **Same page edited on two devices:** the last save to reach Neon wins.
+- A **red dot** means some changes are still waiting. Tap 🔄 to retry and see the reason.
+
+## Updating an existing install
+
+1. Deploy the worker again: `cd worker && npm install && npx wrangler deploy`. Your secrets stay in place, and the database schema is unchanged.
+2. Upload the new `index.html` and `sw.js`.
+3. Open the app twice while online, so the new version replaces the cached one.
+
+## Security note
+
+The API key is kept in the browser's `localStorage`. Every site under the same address (`yourname.github.io/...`) can read it, so only host code you trust there. To isolate this app, give it its own address, such as a custom domain or a separate Cloudflare Pages project.
