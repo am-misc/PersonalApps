@@ -1,12 +1,12 @@
 # Life OS — Personal Notion-like PWA (GitHub Pages + Neon)
 
-A cozy, Android-native-feeling Progressive Web App (PWA) combining **Goals**, **nested Pages & Tables**, **Tasks**, a **Calendar view**, **interconnected page links**, and your **RM Spending Journal** — hosted free on **GitHub Pages** and synced to **Neon PostgreSQL** through a lightweight **Cloudflare Worker** API bridge.
+A cozy, Android-native-feeling Progressive Web App (PWA) combining **Goals**, **nested Pages & Tables**, **Tasks**, a **Calendar view**, **interconnected page links**, your **RM Spending Journal**, and a daily **Muhasabah** (gratitude and reflection) journal — hosted free on **GitHub Pages** and synced to **Neon PostgreSQL** through a lightweight **Cloudflare Worker** API bridge.
 
 ## Folder Structure
 
 ```
 PersonalApps/
-├── index.html              # Complete frontend (Home, Goals/Pages, Calendar, Spending)
+├── index.html              # Complete frontend (Home, Goals/Pages, Calendar, Spending, Muhasabah)
 ├── manifest.json           # Android PWA manifest (standalone app experience)
 ├── sw.js                   # Offline service worker
 ├── schema.sql              # Neon Postgres database schema
